@@ -521,6 +521,20 @@ export const coachSettings = pgTable("coach_settings", {
   updatedAt: ts("updated_at").notNull(),
 });
 
+/** Persistent cross-chat coaching memories per user (goals, injuries, schedule, active plan, preferences). */
+export const coachMemories = pgTable(
+  "coach_memories",
+  {
+    id: serial("id").primaryKey(),
+    userId: userId(),
+    category: text("category", { enum: ["goal", "injury", "preference", "schedule", "plan", "note"] }).notNull(),
+    fact: text("fact").notNull(),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [index("coach_memories_user_updated").on(t.userId, t.updatedAt)],
+);
+
 /**
  * The coach's wording as edited in the admin dashboard (src/server/coach/texts.ts): one row per saved version of a
  * key (`instructions`, `tool.<name>`, `tool.<name>.<param>`); the newest row per key is in use. Server-wide.

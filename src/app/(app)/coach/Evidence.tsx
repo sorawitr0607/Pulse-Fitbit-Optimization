@@ -98,6 +98,23 @@ export function Evidence({ name, output }: { name: string; output: unknown }) {
       {d.vitals.map((v) => <KeyStatRow key={v.vital} variant="row" label={v.vital} metric={metric(v)} unit={v.unit} format="decimal1" direction="none" caption={v.status.replaceAll("_", " ")} />)}
     </Card><BasedOn href={`/health/monitor?d=${d.day}`}>Health Monitor · {d.day}</BasedOn></div>
   }
+  if (name === "load_skill") {
+    const d = output as CoachOutputs["load_skill"]
+    return <p className="text-[12px] leading-4 text-muted-foreground">Playbook · {d.title}</p>
+  }
+  if (name === "search_chats") {
+    const d = output as CoachOutputs["search_chats"]
+    return <p className="text-[12px] leading-4 text-muted-foreground">Searched past chats for “{d.query}” · {d.hits.length} match{d.hits.length === 1 ? "" : "es"}</p>
+  }
+  if (name === "save_memory") {
+    const d = output as CoachOutputs["save_memory"]
+    if (!d.saved) return null
+    return <BasedOn href="/settings?s=coach">Saved memory ({d.memory.category}): {d.memory.fact}</BasedOn>
+  }
+  if (name === "delete_memory") {
+    const d = output as CoachOutputs["delete_memory"]
+    return d.deleted ? <BasedOn href="/settings?s=coach">Removed memory #{d.id}</BasedOn> : null
+  }
   if (name === "get_report") {
     const d = output as CoachOutputs["get_report"]
     if (!("scores" in d) || !d.scores) return <p className="text-[13px] text-muted-foreground">No report available yet.</p>

@@ -43,6 +43,10 @@ const RUNNING: Record<string, string> = {
   get_health: "Checking your Health Monitor…",
   get_report: "Reading your report…",
   get_profile: "Checking your profile…",
+  load_skill: "Loading coaching playbook…",
+  search_chats: "Searching past chats…",
+  save_memory: "Saving to memory…",
+  delete_memory: "Updating memory…",
 }
 
 const REASON: Record<string, string> = {

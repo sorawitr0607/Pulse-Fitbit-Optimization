@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentUser, SIGNED_OUT } from "../auth";
 import { MAX_NOTES } from "../coach/instructions";
+import { deleteAllMemories, deleteMemory } from "../coach/memory";
 import { providerOf } from "../coach/providers";
 import { coachAccess, deleteAllChats, deleteChat, groupChats, listChats, modelFor, removeProvider, saveProvider, setConsent, setPreferences, type ChatCursor, type ChatGroup } from "../coach/store";
 import { ctxOf } from "../queries/common";
@@ -122,5 +123,22 @@ export async function deleteAllChatsAction(): Promise<ActionResult> {
   if (!me) return SIGNED_OUT;
   await deleteAllChats(getDb(), me.userId);
   revalidatePath("/coach");
+  return DONE;
+}
+
+export async function deleteMemoryAction(id: number): Promise<ActionResult> {
+  const me = await currentUser();
+  if (!me) return SIGNED_OUT;
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, error: "Invalid memory id." };
+  await deleteMemory(getDb(), me.userId, id);
+  revalidatePath("/settings");
+  return DONE;
+}
+
+export async function clearMemoriesAction(): Promise<ActionResult> {
+  const me = await currentUser();
+  if (!me) return SIGNED_OUT;
+  await deleteAllMemories(getDb(), me.userId);
+  revalidatePath("/settings");
   return DONE;
 }

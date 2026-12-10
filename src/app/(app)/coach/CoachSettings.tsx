@@ -5,7 +5,8 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import type { ActionResult } from "@/server/actions/journal"
-import { deleteAllChatsAction, removeProviderAction, setConsentAction, setPreferencesAction } from "@/server/actions/coach"
+import { clearMemoriesAction, deleteAllChatsAction, deleteMemoryAction, removeProviderAction, setConsentAction, setPreferencesAction } from "@/server/actions/coach"
+import type { CoachMemory } from "@/server/coach/memory"
 import type { ProviderOption } from "@/server/coach/options"
 import type { CoachSetup } from "@/server/coach/store"
 import { ResponsiveSheet } from "@/components/shells/ResponsiveSheet"
@@ -27,7 +28,7 @@ const ROW = "flex min-h-13 items-center justify-between gap-3 py-2"
  * Settings › Coach: the provider and model, the key as ••••last4 only, and the controls to change or remove it,
  * turn the coach off (consent) or delete every chat.
  */
-export function CoachSettings({ setup, providers, providerLabel, notifications }: { setup: CoachSetup; providers: ProviderOption[]; providerLabel: string; notifications: boolean }) {
+export function CoachSettings({ setup, memories = [], providers, providerLabel, notifications }: { setup: CoachSetup; memories?: CoachMemory[]; providers: ProviderOption[]; providerLabel: string; notifications: boolean }) {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
   const [pending, start] = React.useTransition()
@@ -123,6 +124,44 @@ export function CoachSettings({ setup, providers, providerLabel, notifications }
                 className="mt-1 w-full resize-none rounded-lg border border-border bg-transparent px-3 py-2 text-[15px] leading-[22px] outline-none placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
               />
               <p className="text-[13px] leading-[18px] text-muted-foreground">How you’d like the coach to talk and what it should know. It never changes the coach’s safety rules.</p>
+            </div>
+            <div className="py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[15px] leading-[22px]">Saved memory ({memories.length})</span>
+                {memories.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => act(clearMemoriesAction, "Memory cleared.")}
+                    className="text-[13px] font-semibold text-recovery-red-text hover:underline"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+              {memories.length === 0 ? (
+                <p className="mt-1 text-[13px] leading-[18px] text-muted-foreground">Facts the coach remembers across chats (goals, injuries, schedule, plans) appear here.</p>
+              ) : (
+                <ul className="mt-2 space-y-1.5">
+                  {memories.map((m) => (
+                    <li key={m.id} className="flex items-start justify-between gap-3 rounded-lg bg-foreground/[0.03] px-3 py-2 text-[13px] leading-[18px]">
+                      <span className="min-w-0">
+                        <span className="mr-1.5 inline-block rounded bg-foreground/[0.08] px-1.5 py-0.5 text-[11px] font-semibold uppercase text-foreground-secondary">{m.category}</span>
+                        <span>{m.fact}</span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        aria-label={`Remove memory ${m.id}`}
+                        onClick={() => act(() => deleteMemoryAction(m.id), "Memory removed.")}
+                        className="shrink-0 text-[12px] font-semibold text-muted-foreground hover:text-recovery-red-text"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
           {/* Change the provider full width; clear the chats or turn the coach off side by side, like the account card. */}

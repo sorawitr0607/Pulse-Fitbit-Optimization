@@ -21,6 +21,9 @@ import { getStrain } from "../queries/strain";
 import { TREND_METRICS, type TrendMetricKey } from "../queries/trends";
 import { addDays, daysBetween, wall, wholeYears } from "../time";
 import { logTools } from "./logTools";
+import { deleteMemory, MEMORY_CATEGORIES, saveMemory } from "./memory";
+import { loadSkill, SKILL_NAMES } from "./skills";
+import { searchChats } from "./store";
 import { defaultTexts, type Texts } from "./texts";
 
 const round = (v: number, dp = 0) => Math.round(v * 10 ** dp) / 10 ** dp;
@@ -405,6 +408,37 @@ export function coachTools(ctx: QueryCtx, t: Texts = defaultTexts) {
           weekAgo: addDays(today, -7),
         };
       },
+    }),
+    load_skill: tool({
+      description: t("tool.load_skill"),
+      inputSchema: z.object({ name: z.enum(SKILL_NAMES).describe(t("tool.load_skill.name")) }),
+      execute: async ({ name }) => loadSkill(name),
+    }),
+    search_chats: tool({
+      description: t("tool.search_chats"),
+      inputSchema: z.object({
+        query: z.string().trim().min(2).max(100).describe(t("tool.search_chats.query")),
+        limit: z.number().int().min(1).max(10).default(5).describe(t("tool.search_chats.limit")),
+      }),
+      execute: async ({ query, limit }) => ({
+        query,
+        hits: await searchChats(ctx.db, ctx.userId, query, limit, ctx.timeZone),
+      }),
+    }),
+    save_memory: tool({
+      description: t("tool.save_memory"),
+      inputSchema: z.object({
+        category: z.enum(MEMORY_CATEGORIES).describe(t("tool.save_memory.category")),
+        fact: z.string().trim().min(2).max(240).describe(t("tool.save_memory.fact")),
+      }),
+      execute: async ({ category, fact }) => saveMemory(ctx.db, ctx.userId, category, fact),
+    }),
+    delete_memory: tool({
+      description: t("tool.delete_memory"),
+      inputSchema: z.object({
+        id: z.number().int().positive().describe(t("tool.delete_memory.id")),
+      }),
+      execute: async ({ id }) => ({ deleted: await deleteMemory(ctx.db, ctx.userId, id), id }),
     }),
     ...logTools(ctx, t),
   };

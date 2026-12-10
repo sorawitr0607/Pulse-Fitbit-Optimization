@@ -8,6 +8,7 @@ import { requestUser } from "@/server/auth";
 import { answerApprovals, settlePending } from "@/server/coach/approvals";
 import { coachHistory } from "@/server/coach/history";
 import { coachInstructions } from "@/server/coach/instructions";
+import { listMemories } from "@/server/coach/memory";
 import { allowRequest, claimChat, coachModel, loadChat, saveChat } from "@/server/coach/store";
 import { coachTexts } from "@/server/coach/texts";
 import { coachApproval } from "@/server/coach/logTools";
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
   const ctx = await ctxOf(db, user.userId).catch(() => null);
   if (!ctx) return fail(409, "profile");
 
-  const texts = await coachTexts(db); // the admin dashboard's wording, read per request
+  const [texts, memories] = await Promise.all([coachTexts(db), listMemories(db, user.userId)]); // the admin dashboard's wording and user memories, read per request
   const tools = coachTools(ctx, texts);
   const saved = (await loadChat(db, user.userId, b.id)) ?? [];
   let next: UIMessage[] | null;
@@ -93,7 +94,7 @@ export async function POST(req: Request) {
   const history = await coachHistory(messages, m.model, texts, turnSignal, ctx);
   const result = streamText({
     model: m.model,
-    instructions: coachInstructions(ctx, texts, m.instructions),
+    instructions: coachInstructions(ctx, texts, m.instructions, memories),
     messages: history.modelMessages,
     tools,
     toolApproval: coachApproval,

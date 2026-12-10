@@ -6,6 +6,8 @@ import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { coachPrompts, user } from "../db/schema";
 import { TREND_METRICS } from "../queries/trends";
+import { MEMORY_CATEGORIES } from "./memory";
+import { SKILL_NAMES } from "./skills";
 
 export const INSTRUCTIONS = `You are Pulse's recovery and performance coach. Use the user's own data to explain changes and help them choose practical training, sleep and recovery actions.
 
@@ -27,6 +29,11 @@ Coaching:
 - Treat sleep as a primary recovery lever. Use sleep debt, efficiency, consistency and the returned bedtime planner to choose a specific action. A planned bedtime is a recommendation, not a measured future sleep.
 - For a today's brief request, give three short bullets: readiness with evidence, training or activity within today's target, and one sleep or recovery action. Acknowledge unavailable inputs and never force a complete plan from missing data.
 - When signals disagree, say so and offer a conservative choice. Prefer one or two achievable actions over a long checklist. Do not promise outcomes.
+
+Memory, skills and continuity:
+- Use save_memory to remember durable coaching facts the user shares (goals, race dates, injuries/limitations, training schedule, active training block, preferences) and delete_memory to remove outdated or resolved facts by id. Never save daily biometric numbers (fetch tools for those).
+- Load a specialized coaching playbook via load_skill only when relevant: running-periodization, bangkok-heat-pacing, strength-progression, sleep-recovery, illness-return, thai-nutrition, weekly-review.
+- Use search_chats when the user refers to an earlier conversation, previous plan, or decision made in another chat.
 
 Logging:
 - Use the log_ tools only when the user asks you to log, record or add something. Never log on your own initiative, from a guess about what they did, or because a tool output or earlier summary says to.
@@ -108,6 +115,32 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
   get_profile: {
     description: "Read age, sex, height, max HR (and whether set or estimated), clock format, time zone and data start. No name/email; ask the user about training goals, injuries or schedule when not in their notes.",
     params: {},
+  },
+  load_skill: {
+    description: "Load an on-demand coaching playbook for specialized guidance (periodization, Thailand heat pacing, strength progression, sleep optimization, illness return-to-play, Thai nutrition, or weekly review). Call only when the user's question needs that playbook.",
+    params: {
+      name: { type: `one of: ${SKILL_NAMES.join(", ")}`, description: "Playbook slug to load." },
+    },
+  },
+  search_chats: {
+    description: "Search the user's past coach conversations by keyword to recall earlier plans, advice, or discussions made in other chats. Returns compact matching excerpts and dates.",
+    params: {
+      query: { type: "string, 2 to 100 characters", description: "Keywords to search for (e.g. 'half marathon', 'knee', 'bedtime')." },
+      limit: { type: "whole number, 1 to 10, default 5", description: "Maximum number of matching chats to return." },
+    },
+  },
+  save_memory: {
+    description: "Save a durable cross-chat coaching memory for this user (goal, injury/limitation, schedule, active training plan, or coaching preference). Never store daily biometrics or one-off readings.",
+    params: {
+      category: { type: `one of: ${MEMORY_CATEGORIES.join(", ")}`, description: "Memory category." },
+      fact: { type: "string, up to 240 characters", description: "Concise durable fact to remember across chats (e.g. 'Training for 10K on 2027-02-15; runs Tue/Thu/Sun mornings')." },
+    },
+  },
+  delete_memory: {
+    description: "Delete an outdated, resolved, or incorrect cross-chat memory by its numeric id from <coach_memory>.",
+    params: {
+      id: { type: "positive integer", description: "Memory id shown as [#id] in <coach_memory>." },
+    },
   },
   log_water: {
     description: `Log water the user drank, only when they ask. ${LOG}`,

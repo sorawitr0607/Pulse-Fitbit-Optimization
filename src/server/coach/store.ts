@@ -205,6 +205,58 @@ export async function deleteAllChats(db: Db, userId: number): Promise<void> {
   await db.delete(coachChats).where(eq(coachChats.userId, userId));
 }
 
+export type ChatSearchHit = {
+  chatId: string;
+  title: string;
+  updatedDay: string;
+  matches: { role: "user" | "assistant"; excerpt: string }[];
+};
+
+/** Searches this user's past chats for query keywords (case-insensitive), returning compact excerpts. */
+export async function searchChats(db: Db, userId: number, rawQuery: string, limit = 5, timeZone = "UTC"): Promise<ChatSearchHit[]> {
+  const terms = rawQuery
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2)
+    .slice(0, 6);
+  if (terms.length === 0) return [];
+  const rows = await db
+    .select({ id: coachChats.id, title: coachChats.title, messages: coachChats.messages, updatedAt: coachChats.updatedAt })
+    .from(coachChats)
+    .where(eq(coachChats.userId, userId))
+    .orderBy(desc(coachChats.updatedAt))
+    .limit(120);
+  const hits: ChatSearchHit[] = [];
+  for (const r of rows) {
+    const msgs = (r.messages as UIMessage[]) ?? [];
+    const matches: { role: "user" | "assistant"; excerpt: string }[] = [];
+    for (const m of msgs) {
+      if (m.role !== "user" && m.role !== "assistant") continue;
+      const text = m.parts
+        .map((p) => (p.type === "text" ? p.text : ""))
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!text) continue;
+      const low = text.toLowerCase();
+      const idx = terms.map((t) => low.indexOf(t)).find((i) => i >= 0);
+      if (idx === undefined) continue;
+      const lo = Math.max(0, idx - 60);
+      const hi = Math.min(text.length, idx + 140);
+      const excerpt = `${lo > 0 ? "…" : ""}${text.slice(lo, hi)}${hi < text.length ? "…" : ""}`;
+      matches.push({ role: m.role, excerpt });
+      if (matches.length >= 2) break;
+    }
+    const titleHit = terms.some((t) => r.title.toLowerCase().includes(t));
+    if (matches.length > 0 || titleHit) {
+      hits.push({ chatId: r.id, title: r.title, updatedDay: localDay(r.updatedAt, timeZone), matches });
+      if (hits.length >= limit) break;
+    }
+  }
+  return hits;
+}
+
 // ── Requests per minute ──────────────────────────────────────────────────────
 
 // ponytail: in-memory, one Pulse process (the Docker setup); move to Postgres if Pulse ever runs several instances.

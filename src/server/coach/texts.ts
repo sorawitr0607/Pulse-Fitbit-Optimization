@@ -91,7 +91,7 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
     params: { day: DAY },
   },
   get_health: {
-    description: "Read dated personal-range vitals, illness signal, heart rhythm records (ECG/IRN), Pulse Age with Pace of Aging and contributors, VO2 max and training-load curves (CTL/ATL/TSB/ACWR). Use alongside get_day and recent workouts for training advice or conflicting signals. Historical requests must use only measurements on or before that day. No diagnosis; unavailable or provisional signals cannot justify confident advice.",
+    description: "Read dated personal-range vitals, illness signal, heart rhythm records (ECG/IRN), Pulse Age with Pace of Aging and contributors, VO2 max and training-load curves (CTL/ATL/TSB/ACWR). Use alongside get_day and recent workouts for training advice or conflicting signals. Prefer get_trend for multi-day changes rather than calling get_health on multiple dates. Historical requests must use only measurements on or before that day. No diagnosis; unavailable or provisional signals cannot justify confident advice.",
     params: { day: DAY },
   },
   get_report: {

@@ -39,6 +39,7 @@ const RUNNING: Record<string, string> = {
   get_trend: "Checking your trends…",
   get_activities: "Looking at your workouts…",
   get_journal_impacts: "Reading your journal…",
+  get_journal_day: "Reading your journal…",
   get_health: "Checking your Health Monitor…",
   get_report: "Reading your report…",
   get_profile: "Checking your profile…",
@@ -281,6 +282,13 @@ export function Coach({ id, initial, groups, next, prefill, auto, suggestions }:
   const [error, setError] = React.useState<string | null>(null)
   const area = React.useRef<HTMLTextAreaElement>(null)
   const transcript = React.useRef<HTMLDivElement>(null)
+  const mounted = React.useRef(true)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const { messages, sendMessage, regenerate, status, stop, addToolApprovalResponse } = useChat({
     id,
     messages: initial,
@@ -295,7 +303,10 @@ export function Coach({ id, initial, groups, next, prefill, auto, suggestions }:
       },
     }),
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onError: (e) => setError(ERRORS[/\b(limit|key|provider)\b/.exec(e.message)?.[1] ?? ""] ?? "Couldn’t get an answer. Try again."),
+    onError: (e) => {
+      if (!mounted.current || e.name === "AbortError") return
+      setError(ERRORS[/\b(limit|key|provider)\b/.exec(e.message)?.[1] ?? ""] ?? "Couldn’t get an answer. Try again.")
+    },
     onFinish: ({ message }) => {
       // Announce completed answers once; saved chats must not be read again on load.
       setAnnounce(plain(message))
@@ -304,6 +315,17 @@ export function Coach({ id, initial, groups, next, prefill, auto, suggestions }:
   })
   const [announce, setAnnounce] = React.useState("")
   const busy = status === "submitted" || status === "streaming"
+  const liveLabel = (() => {
+    if (!busy) return null
+    if (status === "submitted") return "Thinking…"
+    const last = messages.at(-1)
+    if (!last || last.role !== "assistant") return "Thinking…"
+    const runningTool = last.parts.some((p) => p.type.startsWith("tool-") && !isLogTool(p.type.slice(5)) && (p as { state?: string }).state !== "output-available" && (p as { state?: string }).state !== "output-error")
+    if (runningTool) return null
+    const tail = last.parts.at(-1)
+    if (tail && tail.type === "text" && tail.text.trim().length > 0) return "Writing…"
+    return "Thinking…"
+  })()
 
   // Pinned to the newest message: a saved chat opens at its end, and a growing answer, a late-rendering chart or the
   // keyboard resizing the frame keep it there. Scrolling up unpins; scrolling back to the end pins again.
@@ -350,6 +372,9 @@ export function Coach({ id, initial, groups, next, prefill, auto, suggestions }:
     if (!t || busy) return
     setError(null)
     setInput("")
+    if (initial.length === 0 && messages.length === 0 && typeof window !== "undefined") {
+      window.history.replaceState(null, "", `/coach?c=${id}`)
+    }
     void sendMessage({ text: t })
     area.current?.focus({ preventScroll: true })
   }
@@ -455,7 +480,7 @@ export function Coach({ id, initial, groups, next, prefill, auto, suggestions }:
                   <AssistantMessage key={m.id} m={m} done={!busy || i < messages.length - 1} onRegenerate={!busy && m.id === lastAnswer ? () => again(m.id) : undefined} onAnswer={!busy && m.id === lastAnswer ? answer : undefined} />
                 ),
               )}
-              {status === "submitted" && <Caption live>Thinking…</Caption>}
+              {liveLabel && <Caption live>{liveLabel}</Caption>}
             </div>
           )}
 

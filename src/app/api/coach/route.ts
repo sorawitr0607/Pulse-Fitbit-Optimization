@@ -88,7 +88,9 @@ export async function POST(req: Request) {
   if ("approvals" in b && !(await claimChat(db, user.userId, b.id, saved, messages))) return fail(409, "answered");
 
   const started = Date.now();
-  const history = await coachHistory(messages, m.model, texts, req.signal, ctx);
+  // Decouple model generation from req.signal so consumeStream() actually finishes and saves the reply if the user navigates away.
+  const turnSignal = AbortSignal.timeout(180_000);
+  const history = await coachHistory(messages, m.model, texts, turnSignal, ctx);
   const result = streamText({
     model: m.model,
     instructions: coachInstructions(ctx, texts, m.instructions),
@@ -96,8 +98,9 @@ export async function POST(req: Request) {
     tools,
     toolApproval: coachApproval,
     stopWhen: isStepCount(8),
-    maxOutputTokens: 2000,
-    abortSignal: req.signal,
+    // Reasoning models (e.g. Gemini 2.5 / Gemini 4) count thinking tokens inside maxOutputTokens; 2000 can starve the final reply.
+    maxOutputTokens: 8192,
+    abortSignal: turnSignal,
   });
   result.consumeStream(); // finish and save even if the browser goes away
 

@@ -8,6 +8,9 @@ on:
       - "mobile/**"
       - "site/**"
       - "**.md"
+      - ".gitattributes"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/mobile.yml"
   workflow_dispatch:
 
 permissions:

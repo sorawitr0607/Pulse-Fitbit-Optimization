@@ -75,6 +75,16 @@ jobs:
           name: pulse-android
           path: mobile/pulse-*.apk
           retention-days: 30
+      - name: assemble debug
+        if: github.event_name != 'pull_request' && env.SIGNED != 'true'
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && env.SIGNED != 'true'
+        with:
+          name: pulse-android-debug
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
       - name: release
         if: env.SIGNED == 'true' && startsWith(github.ref, 'refs/tags/mobile-v')
         run: gh release create "${{ github.ref_name }}" pulse-*.apk --repo "${{ github.repository }}" --title "Pulse for Android ${{ github.ref_name }}" --notes "Sideload this APK on Android; see docs/mobile.md."

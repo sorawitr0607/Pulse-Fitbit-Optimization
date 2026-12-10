@@ -55,7 +55,7 @@ type Param = { type: string; description: string };
 type ToolDoc = { description: string; params: Record<string, Param> };
 
 const DAY: Param = { type: "date (YYYY-MM-DD), optional", description: "User-local calendar day; omit for today. Future requests resolve to today; check the returned day." };
-const START: Param = { type: "date (YYYY-MM-DD), optional", description: "Inclusive first local day of the requested window. Omit for the last 14 days. At most 90 days; never a future window." };
+const START: Param = { type: "date (YYYY-MM-DD), optional", description: "Inclusive first local day of the requested window (any date back to dataStart). Omit for the last 14 days; never a future window." };
 const AT: Param = { type: "local date and time (YYYY-MM-DDTHH:mm), optional", description: "When it happened, in the user's local time. Omit for now. Never a future time or more than a year back." };
 const END: Param = { type: "date (YYYY-MM-DD), optional", description: "Inclusive last local day; omit for today. Use with start for a historical comparison." };
 
@@ -63,7 +63,7 @@ const LOG = "Waits for the user to confirm in the app before saving; returns log
 
 export const TOOL_DOCS: Record<string, ToolDoc> = {
   get_day: {
-    description: "Read one day's readiness before explaining Recovery or planning today. Returns Recovery contributors and personal baselines, sleep overview, Strain Target, stress and Energy Bank. Nulls carry reasons; provisional scores can change. Use get_sleep for bedtime/debt and get_health plus workouts for training decisions.",
+    description: "Read one day's readiness before explaining Recovery or planning today. Returns Recovery contributors and personal baselines, sleep overview, Strain Target, stress, Energy Bank and that day's workouts (with ids). Nulls carry reasons; provisional scores can change. Use get_sleep for bedtime/debt and get_health plus workouts for training decisions.",
     params: { day: DAY },
   },
   get_sleep: {
@@ -75,8 +75,12 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
     params: { metric: { type: `one of: ${TREND_METRICS.map((m) => m.key).join(", ")}`, description: "Metric to compare: recovery, hrv/rhr for readiness changes; hours/consistency/sleep for sleep; strain for recent load. Use the returned unit." }, start: START, end: END },
   },
   get_activities: {
-    description: "List recent workouts before advising training: workout ids, local days, names, minutes, strain and recorded distance. Newest first, capped at 30 workouts with a truncation flag. Fetch get_activity with an id for HR, zones and intensity. No workouts does not mean no daily activity.",
-    params: { days: { type: "whole number, 1 to 90, default 14", description: "Calendar days ending today; use 7-14 for recent hard-session spacing, up to 90 for longer history." } },
+    description: "List workouts over any historical date range or recent days: workout ids, local days, names, minutes, strain and recorded distance. Newest first, capped at 60 workouts per call with a truncation flag; pass start and end to browse any past month or period cleanly. Fetch get_activity with an id for HR, zones and intensity. No workouts does not mean no daily activity.",
+    params: {
+      days: { type: "whole number, 1 to 3650, default 14", description: "Calendar days ending on end (or today) when start is omitted; use 7-14 for recent spacing, or pass start/end for any historical period." },
+      start: START,
+      end: END,
+    },
   },
   get_activity: {
     description: "Inspect a workout from get_activities: strain, duration, heart-rate statistics, time in each HR zone, HR recovery and comparisons with similar workouts. Use for session intensity, hard/easy spacing or a particular workout. A missing workout or HR metric is unavailable, not zero.",
@@ -95,8 +99,11 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
     params: { day: DAY },
   },
   get_report: {
-    description: "Read the latest weekly or monthly report for a broad review: exact period, partial flag, score and metric averages, recovery band counts, changes, training balance, best/worst days and habit effects. Use get_trend for a specific historical window. Do not treat a partial report as a complete period.",
-    params: { kind: { type: "one of: week, month; default week", description: "Latest weekly or monthly report, not an arbitrary historical period." } },
+    description: "Read a weekly or monthly report (latest by default, or any past month/week via period) for a broad review: exact period, partial flag, score and metric averages, recovery band counts, changes, training balance, best/worst days and habit effects. Use get_trend for a custom date window. Do not treat a partial report as a complete period.",
+    params: {
+      kind: { type: "one of: week, month; default week", description: "Report kind when period is omitted (latest week or latest month)." },
+      period: { type: "YYYY-MM or YYYY-Www, optional", description: "Specific historical month (e.g. 2026-07) or ISO week (e.g. 2026-W27); omit for the latest report." },
+    },
   },
   get_profile: {
     description: "Read age, sex, height, max HR (and whether set or estimated), clock format, time zone and data start. No name/email; ask the user about training goals, injuries or schedule when not in their notes.",

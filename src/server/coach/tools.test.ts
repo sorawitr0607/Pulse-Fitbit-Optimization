@@ -23,10 +23,11 @@ it("trend ranges preserve daily gaps, units and equal-length previous periods", 
   expect((await trendDigest(ctxFor(db), "hours")).unit).toBe("min");
 });
 
-it("trend windows cap size, clamp future dates and exclude accumulating partial-day metrics", async () => {
+it("trend windows clamp to available history and today, and exclude accumulating partial-day metrics", async () => {
   const r = await trendDigest(ctxFor(db), "strain", "2020-01-01", "2030-01-01");
-  expect(r.calendarDays).toBe(90);
+  expect(r.start).toBe("2026-04-06");
   expect(r.end).toBe("2026-10-02");
+  expect(r.calendarDays).toBe(180);
   expect(r.points.at(-1)).toMatchObject({ day: "2026-10-02", value: null, excludedPartialDay: true });
   expect((await trendDigest(ctxFor(db), "recovery", "2030-01-01")).calendarDays).toBe(1);
 });

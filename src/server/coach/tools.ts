@@ -7,10 +7,9 @@ import { z } from "zod";
 import { trainingGuidance } from "@/core/algorithms/coaching";
 
 import type { Metric } from "@/lib/reasons";
-import { getActivities } from "../queries/activities";
 import { getActivity } from "../queries/activity";
 import { energyBankVM } from "../queries/home";
-import { dayStartOf, firstDay, loadDays, maybe, meanSd, todayOf, type QueryCtx } from "../queries/common";
+import { activityItem, dayStartOf, exercisesBetween, firstDay, loadDays, maybe, meanSd, todayOf, type QueryCtx } from "../queries/common";
 import { acwrStatus, getFitness, getHealthHub, getHealthspan, getMonitor, getStress } from "../queries/health";
 import { getJournal, getJournalInsights } from "../queries/journal";
 import { getLog } from "../queries/log";
@@ -83,9 +82,13 @@ export async function sleepDigest(ctx: QueryCtx, day: string) {
 }
 
 export async function trendDigest(ctx: QueryCtx, metric: TrendMetricKey, start?: string, end?: string) {
-  const to = end && end < todayOf(ctx) ? end : todayOf(ctx);
+  const today = todayOf(ctx);
+  const to = end && end < today ? end : today;
+  const first = await firstDay(ctx);
+  const floor = first && first < to ? first : addDays(to, -3650);
   const requested = start ?? addDays(to, -13);
-  const from = requested > to ? to : requested < addDays(to, -89) ? addDays(to, -89) : requested;
+  const clamped = requested < floor ? floor : requested;
+  const from = clamped > to ? to : clamped;
   const count = daysBetween(from, to) + 1;
   const priorEnd = addDays(from, -1);
   const priorStart = addDays(from, -count);
@@ -110,12 +113,31 @@ export async function trendDigest(ctx: QueryCtx, metric: TrendMetricKey, start?:
 }
 
 export async function dayDigest(ctx: QueryCtx, day: string) {
-  const [rec, sleep, strain, stress, rows] = await Promise.all([getRecovery(day, ctx), getSleep(day, ctx), getStrain(day, ctx), getStress(day, ctx), loadDays(ctx, day, day)]);
-  const bank = energyBankVM(ctx, rows.get(day), day, rec.isToday, null);
+  const [rec, sleep, strain, stress, rows, exs] = await Promise.all([
+    getRecovery(day, ctx),
+    getSleep(day, ctx),
+    getStrain(day, ctx),
+    getStress(day, ctx),
+    loadDays(ctx, day, day),
+    exercisesBetween(ctx, day, day),
+  ]);
+  const row = rows.get(day);
+  const bank = energyBankVM(ctx, row, day, rec.isToday, null);
+  const workouts = exs
+    .map((e) => activityItem(e, row))
+    .sort((a, b) => a.start - b.start)
+    .map((i) => ({
+      id: i.id,
+      startLocal: localClock(i.start, ctx.timeZone),
+      name: i.name,
+      minutes: Math.round((i.end - i.start) / 60_000),
+      strain: num(i.strain, 1),
+      distanceKm: i.distanceKm === null ? null : round(i.distanceKm, 1),
+    }));
   return {
     day,
     isToday: rec.isToday,
-    guidance: trainingGuidance({ recovery: rec.recovery.value, provisional: rec.recovery.provisional, sleepPerformance: sleep.performance.value, strain: strain.strain.value, targetHigh: strain.target.value?.high ?? null, loadStatus: rows.get(day)?.trainingLoad?.acwr == null ? null : acwrStatus(rows.get(day)!.trainingLoad!.acwr!).status }),
+    guidance: trainingGuidance({ recovery: rec.recovery.value, provisional: rec.recovery.provisional, sleepPerformance: sleep.performance.value, strain: strain.strain.value, targetHigh: strain.target.value?.high ?? null, loadStatus: row?.trainingLoad?.acwr == null ? null : acwrStatus(row.trainingLoad.acwr).status }),
     recovery: {
       ...num(rec.recovery),
       unit: "%",
@@ -157,6 +179,7 @@ export async function dayDigest(ctx: QueryCtx, day: string) {
           insight: stress.insight,
         }
       : num({ ...stress.gauge, value: null }),
+    workouts,
   };
 }
 
@@ -183,14 +206,33 @@ export function coachTools(ctx: QueryCtx, t: Texts = defaultTexts) {
     }),
     get_activities: tool({
       description: t("tool.get_activities"),
-      inputSchema: z.object({ days: z.number().int().min(1).max(90).default(14).describe(t("tool.get_activities.days")) }),
-      execute: async ({ days }) => {
-        const a = await getActivities(days, ctx);
-        const all = a.groups.flatMap((g) => g.items.map((i) => ({
-          id: i.id, day: g.day, startLocal: localClock(i.start, ctx.timeZone), name: i.name, minutes: Math.round((i.end - i.start) / 60_000),
-          strain: num(i.strain, 1), distanceKm: i.distanceKm === null ? null : round(i.distanceKm, 1),
-        })));
-        return { start: addDays(a.today, -(days - 1)), end: a.today, total: all.length, truncated: all.length > 30, workouts: all.slice(0, 30) };
+      inputSchema: z.object({
+        days: z.number().int().min(1).max(3650).default(14).describe(t("tool.get_activities.days")),
+        start: Day(t("tool.get_activities.start")),
+        end: Day(t("tool.get_activities.end")),
+      }),
+      execute: async ({ days, start, end }) => {
+        const today = todayOf(ctx);
+        const to = end && end < today ? end : today;
+        const first = await firstDay(ctx);
+        const floor = first && first < to ? first : addDays(to, -3650);
+        const rawFrom = start ?? addDays(to, -(days - 1));
+        const clamped = rawFrom < floor ? floor : rawFrom;
+        const from = clamped > to ? to : clamped;
+        const [rows, exs] = await Promise.all([loadDays(ctx, from, to), exercisesBetween(ctx, from, to)]);
+        const all = exs
+          .map((e) => ({ day: e.day, item: activityItem(e, rows.get(e.day)) }))
+          .sort((a, b) => b.item.start - a.item.start)
+          .map(({ day, item: i }) => ({
+            id: i.id,
+            day,
+            startLocal: localClock(i.start, ctx.timeZone),
+            name: i.name,
+            minutes: Math.round((i.end - i.start) / 60_000),
+            strain: num(i.strain, 1),
+            distanceKm: i.distanceKm === null ? null : round(i.distanceKm, 1),
+          }));
+        return { start: from, end: to, total: all.length, truncated: all.length > 60, workouts: all.slice(0, 60) };
       },
     }),
     get_activity: tool({
@@ -312,11 +354,21 @@ export function coachTools(ctx: QueryCtx, t: Texts = defaultTexts) {
     }),
     get_report: tool({
       description: t("tool.get_report"),
-      inputSchema: z.object({ kind: z.enum(["week", "month"]).default("week").describe(t("tool.get_report.kind")) }),
-      execute: async ({ kind }) => {
-        const more = await getMore(ctx);
-        const latest = kind === "week" ? more.latestWeek : more.latestMonth;
-        const r = latest && (await getReport(latest.period, ctx));
+      inputSchema: z.object({
+        kind: z.enum(["week", "month"]).default("week").describe(t("tool.get_report.kind")),
+        period: z
+          .string()
+          .regex(/^\d{4}-(\d{2}|W\d{2})$/)
+          .optional()
+          .describe(t("tool.get_report.period")),
+      }),
+      execute: async ({ kind, period }) => {
+        let target = period ?? null;
+        if (!target) {
+          const more = await getMore(ctx);
+          target = (kind === "week" ? more.latestWeek : more.latestMonth)?.period ?? null;
+        }
+        const r = target && (await getReport(target, ctx));
         if (!r) return { report: null, reason: "no_data" };
         return {
           period: r.period,

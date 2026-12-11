@@ -92,6 +92,13 @@
       "when": 1796931996359,
       "tag": "0012_careful_war_machine",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797005721885,
+      "tag": "0013_wide_manta",
+      "breakpoints": true
     }
   ]
 }

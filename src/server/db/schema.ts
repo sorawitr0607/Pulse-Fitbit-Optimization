@@ -527,21 +527,21 @@ export const coachSettings = pgTable("coach_settings", {
 export const coachMemories = pgTable(
   "coach_memories",
   {
-    id: serial("id").primaryKey(),
+    id: serial("id").notNull(),
     userId: userId(),
     category: text("category", { enum: ["goal", "injury", "preference", "schedule", "plan", "note"] }).notNull(),
     fact: text("fact").notNull(),
     createdAt: ts("created_at").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
-  (t) => [index("coach_memories_user_updated").on(t.userId, t.updatedAt)],
+  (t) => [primaryKey({ columns: [t.userId, t.id] }), index("coach_memories_user_updated").on(t.userId, t.updatedAt)],
 );
 
 /** Structured weekly training plan sessions and post-workout RPE/soreness debriefs per user. */
 export const coachPlanSessions = pgTable(
   "coach_plan_sessions",
   {
-    id: serial("id").primaryKey(),
+    id: serial("id").notNull(),
     userId: userId(),
     day: day("day").notNull(),
     title: text("title").notNull(),
@@ -555,7 +555,7 @@ export const coachPlanSessions = pgTable(
     exerciseId: text("exercise_id"),
     updatedAt: ts("updated_at").notNull(),
   },
-  (t) => [index("coach_plan_sessions_user_day").on(t.userId, t.day)],
+  (t) => [primaryKey({ columns: [t.userId, t.id] }), index("coach_plan_sessions_user_day").on(t.userId, t.day)],
 );
 
 /**

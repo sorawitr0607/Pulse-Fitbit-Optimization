@@ -21,10 +21,18 @@ export const MIGRATIONS = path.join(process.cwd(), "drizzle");
 
 const g = globalThis as typeof globalThis & { __pulseDb?: Db; __pulsePool?: pg.Pool };
 
+/** Keep libpq sslmode=require semantics on managed Postgres providers (e.g. Northflank) unless verify/CA is explicitly configured. */
+export function normalizeDbUrl(raw: string): string {
+  if (/[?&]sslmode=require\b/i.test(raw) && !/[?&](uselibpqcompat|sslrootcert)=/i.test(raw)) {
+    return `${raw}&uselibpqcompat=true`;
+  }
+  return raw;
+}
+
 /** The app database: a pool on DATABASE_URL, created on first use. */
 export function getDb(): Db {
   if (g.__pulseDb) return g.__pulseDb;
-  const pool = (g.__pulsePool ??= new pg.Pool({ connectionString: getConfig().databaseUrl, max: 10 }));
+  const pool = (g.__pulsePool ??= new pg.Pool({ connectionString: normalizeDbUrl(getConfig().databaseUrl), max: 10 }));
   return (g.__pulseDb = drizzle(pool, { schema }) as unknown as Db);
 }
 

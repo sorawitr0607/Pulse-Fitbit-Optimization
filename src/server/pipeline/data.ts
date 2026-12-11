@@ -138,8 +138,8 @@ export const sha = (s: string) => createHash("sha1").update(s).digest("hex").sli
 export const round = (x: number, dp: number) => Math.round(x * 10 ** dp) / 10 ** dp;
 export const r1 = (x: number | null) => (x == null ? null : round(x, 1));
 
-/** Days per write transaction: keeps memory flat in history length and each write lock short. */
-export const BATCH_DAYS = 30;
+/** Days per write transaction: keeps memory flat in history length and each write lock short (safe on swap-less 512 MB containers). */
+export const BATCH_DAYS = 10;
 
 /** Upserts per-minute series in one statement, writing only the rows whose data differs. */
 export async function upsertSeries(db: Db, userId: number, rows: { day: string; kind: string; data: (number | null)[] }[]) {

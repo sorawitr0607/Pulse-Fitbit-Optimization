@@ -18,7 +18,7 @@ flowchart TB
   U -->|no| ND[no_data]
   U -->|yes| R[Range = mean ± 2σ]
   R --> S{SpO2?}
-  S -->|yes| FL[low = max of range low, 95; high = 100]
+  S -->|yes| FL[low = max of range low, 90; high = 100; <90% flags even without baseline]
   S -->|no| C
   FL --> C[Compare last night's value]
   T --> C
@@ -34,10 +34,10 @@ flowchart TB
 0. **Google's range first.** The caller (`scores.ts` `googleRanges`) passes last night's ranges from Google: resting HR = `[rhr_range_low, rhr_range_high]` and HRV = `[hrv_range_low, hrv_range_high]` from the `dailyRollUp` personal ranges, and skin temperature = ± 2 × `temp_sd_c` (Google's 30-night SD of nightly − baseline) around 0, since the deviation is already relative to Google's baseline. A vital with one uses it as is (`rangeSource: "google"`), even before Pulse's baseline is usable; steps 1–2 are skipped for it. Google's skin-temperature range has no floor, so it can be narrower than Pulse's ±0.75 °C.
 1. **Baselines.** For each vital, fold the prior nights' values, oldest first and excluding last night, through `baselines.foldHistory` with that vital's `MetricCfg`. This gives a Winsorized EWMA centre and spread, with hard outliers rejected once settled.
 2. **Range** = centre ± 2 × `baselines.sigma(state)`, where σ = 1.253 × spread. The floor spreads keep σ from collapsing on smooth nightly values.
-3. **SpO2** is one-sided. The low bound is max(centre − 2σ, 90), and the high bound is 100, so a high SpO2 is never flagged (applied consistently even if a Google range is provided).
-4. **Status.** The value is `low` below the range, `high` above it, and `in_range` otherwise. It is `no_data` when last night has no value or the baseline is not usable (fewer than 4 accepted nights, or stale).
-5. **Counts.** `inRange` is the number of `in_range` vitals, shown as "N of 5". `flagged` counts clinically concerning directional deviations (RHR high, HRV low, resp high, skin temp high, SpO2 low) that persist ≥ 2 of the last 3 nights (or SpO2 < 90 % immediately; Alavi 2022).
-6. **Illness.** `illness.illnessFromDays(days, journal)` runs over the same rows with floored EWMA baselines (`ln(RMSSD)` for HRV, 2-night baseline lag so incubating illness doesn't poison its own baseline) and requires **2 of the last 3 nights** elevated (or RHR ≥ +4 bpm for 2 consecutive nights; Mishra 2020; Alavi 2022) before raising `mild` or `raised`. Sauna is not treated as an overnight confounder (Laukkanen 2019).
+3. **SpO2** is one-sided. The low bound is max(centre − 2σ, 90), and the high bound is 100, so a high SpO2 is never flagged (applied consistently even if a Google range is provided). A valid daily-average SpO2 reading below 90 % is also flagged (`alertState: "absolute_floor"`, `status: "low"`) independently of personal baseline availability.
+4. **Status & Alert State.** Each `VitalReading` exposes `baselineAvailable`, `status` (`in_range`, `high`, `low`, or `no_data`), `alertState` (`none`, `isolated`, `persistent`, or `absolute_floor`), and `flagged`. Isolated 1-night concerning shifts (`alertState: "isolated"`) and benign-direction shifts (`alertState: "none"`) do not count toward `flagged` / `flaggedKeys`, which are shared across Home, Health Hub, Health Monitor detail, and Coach.
+5. **Counts.** `inRange` is the number of `in_range` vitals, shown as "N of 5". `flagged` / `flaggedKeys` list clinically concerning directional deviations (RHR high, HRV low, resp high, skin temp high, SpO2 low) that persist ≥ 2 of the last 3 nights, plus daily-average SpO2 < 90 % immediately (Alavi 2022).
+6. **Illness.** `illness.illnessFromDays(days, journal)` runs over the same rows with floored EWMA baselines (`ln(RMSSD)` for HRV, 2-night baseline lag, ≥ 14 accepted prior nights). Both triggers — 2 of the last 3 multi-signal nights (`mild`/`raised`) and 2 consecutive nights of RHR ≥ +4 bpm over accepted baseline (`mild`) — are evaluated before applying shared confounder suppression (`alcohol`, `stress`, `hardOrLateWorkout`, `travelPhaseJump`; never `sauna`) and strict precedence (`raised > mild > quiet`).
 
 ## Inputs
 
@@ -73,7 +73,7 @@ flowchart TB
 ## Worked examples
 
 1. **Ordinary night** (a test). Forty nights with RHR around 55, HRV 60, respiration 14.5, SpO2 97 and skin temperature ±0.1 °C. A night at those values is **5 of 5**, with the illness signal quiet.
-2. **SpO2 94** (a test). Nights alternate 92 and 98, so the personal range is wide and includes 94. The floor still makes it **low**, with range [95, 100].
+2. **SpO2 89** (a test). Nights alternate 89 and 95, so the personal range is wide and includes 89. The floor still makes it **low**, with range [90, 100], `alertState: "absolute_floor"`, and `flagged: true`. Even with fewer than 4 prior nights (`range: null`, `baselineAvailable: false`), an 89 % reading still flags under `absolute_floor`.
 3. **The seeded illness peak, 2026-08-04 in `data/demo.db`:**
 
    | Vital | Value | Range | Status |
@@ -81,7 +81,7 @@ flowchart TB
    | Resting HR | 62 | 51.4–61.8 | high |
    | HRV | 40.8 | 36.2–66.6 | in range |
    | Respiration | 16.3 | 13.5–16.0 | high |
-   | SpO2 | 93.5 | 95.0–100 | low |
+   | SpO2 | 93.5 | 95.0–100 (personal) | low |
    | Skin temp | +0.4 | −0.7 to +0.8 | in range |
 
    That is **2 of 5 in range, 3 flagged**, and the illness signal is **raised** (score 63). The day before, it is raised too, with SpO2 low only. The test builds the same peak from the seed's `EFFECTS.illness` on a flat history, and it flags at least 3 of 5.
@@ -89,5 +89,5 @@ flowchart TB
 ## Sources
 
 - noop (`ryanbr/noop`), `Baselines.kt` (Winsorized EWMA, floor spreads), `IllnessSignalEngine.kt` and `V5HealthSignals.kt`, ported in `src/core/scoring/baselines.ts` and `illness.ts`.
-- SpO2 floor: 95 % is the plan's spec, a common clinical cut-off for normal resting saturation at sea level. It is not taken from one paper.
+- SpO2 floor: 90 % is a non-diagnostic personal wellness check aligned with nocturnal wearable guidance (Google's daily SpO2 is a daily average typically calculated during sleep, not a clinical oximetry diagnostic).
 - The reference app Health Monitor: the design target only.

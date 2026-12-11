@@ -19,6 +19,8 @@ export const healthMonitorConfig = {
 
 export type VitalKey = "restingHr" | "hrv" | "resp" | "spo2" | "skinTempDev";
 export type VitalStatus = "in_range" | "high" | "low" | "no_data";
+/** Distinguishes isolated 1-night observations from qualifying alerts (2-of-3 persistent or SpO2 < 90% floor). */
+export type VitalAlertState = "none" | "isolated" | "persistent" | "absolute_floor";
 
 /** One night, oldest first; the last row is the night being shown. */
 export interface HealthMonitorDay extends IllnessDay {
@@ -33,16 +35,24 @@ export interface VitalReading {
   range: { low: number; high: number } | null;
   /** Where the range came from: Google's own, or Pulse's baseline. */
   rangeSource?: "google" | "pulse";
-  /** no_data when the value or a usable baseline is missing. */
+  /** True when a personal range (Google's or Pulse's usable baseline) was available for this vital. */
+  baselineAvailable: boolean;
+  /** no_data when the value or a usable baseline is missing (except SpO2 < 90%, which is low regardless). */
   status: VitalStatus;
+  /** Qualifying alert state: isolated 1-night shifts do not flag; persistent 2-of-3 shifts and SpO2 < 90% do. */
+  alertState: VitalAlertState;
+  /** True iff this vital counts toward `flagged` / `flaggedKeys`. */
+  flagged: boolean;
 }
 
 export interface HealthMonitorResult {
   vitals: VitalReading[];
   /** "N of 5 in range". */
   inRange: number;
-  /** Vitals with a clinically concerning directional deviation (persisting >=2 of last 3 nights when history allows). */
+  /** Vitals with a clinically concerning directional deviation (persisting >=2 of last 3 nights, or SpO2 < 90%). */
   flagged: number;
+  /** Keys of the vitals that qualified as flagged, shared by Home, Health Hub, Health Monitor and Coach. */
+  flaggedKeys: VitalKey[];
   illness: IllnessResult & { baselineTrusted: boolean };
 }
 
@@ -107,37 +117,43 @@ export function healthMonitor(
 ): HealthMonitorResult {
   const latest = days.at(-1);
   const prior = days.slice(0, -1);
+  const lookback = days.slice(-3);
   const readings = vitals.map((spec): VitalReading => {
     const value = latest ? (spec.pick(latest) ?? null) : null;
     const r = computeRange(spec, prior, ranges[spec.key]);
-    if (!r) return { key: spec.key, value, range: null, status: "no_data" };
-    return { key: spec.key, value, range: r.range, rangeSource: r.source, status: statusOf(value, r.range) };
+    const baselineAvailable = r !== null;
+    // Evaluate the absolute <90% daily-average SpO2 wellness floor independently of personal baseline availability.
+    const spo2BelowFloor = spec.key === "spo2" && value != null && value < healthMonitorConfig.spo2FloorPct;
+    const status: VitalStatus = spo2BelowFloor ? "low" : !r ? "no_data" : statusOf(value, r.range);
+
+    let alertState: VitalAlertState = "none";
+    if (spo2BelowFloor) {
+      alertState = "absolute_floor";
+    } else if (r && status === spec.alertDir) {
+      const hits = lookback.filter((d) => statusOf(spec.pick(d) ?? null, r.range) === spec.alertDir).length;
+      alertState = hits >= 2 ? "persistent" : "isolated";
+    }
+    const flagged = alertState === "persistent" || alertState === "absolute_floor";
+
+    return {
+      key: spec.key,
+      value,
+      range: r ? r.range : null,
+      ...(r && { rangeSource: r.source }),
+      baselineAvailable,
+      status,
+      alertState,
+      flagged,
+    };
   });
 
-  // Count a vital as flagged only when it deviates in the clinically concerning direction AND persists
-  // (>=2 of last 3 nights when at least 2 prior nights exist, or SpO2 < 90% immediately; Alavi 2022).
-  let flagged = 0;
-  for (let idx = 0; idx < vitals.length; idx++) {
-    const spec = vitals[idx];
-    const r = readings[idx];
-    if (r.status !== spec.alertDir || !r.range) continue;
-    if (spec.key === "spo2" && r.value != null && r.value < healthMonitorConfig.spo2FloorPct) {
-      flagged++;
-      continue;
-    }
-    const lookback = days.slice(-3);
-    if (lookback.length < 2) {
-      flagged++;
-      continue;
-    }
-    const hits = lookback.filter((d) => statusOf(spec.pick(d) ?? null, r.range!) === spec.alertDir).length;
-    if (hits >= 2) flagged++;
-  }
+  const flaggedKeys = readings.filter((r) => r.flagged).map((r) => r.key);
 
   return {
     vitals: readings,
     inRange: readings.filter((r) => r.status === "in_range").length,
-    flagged,
+    flagged: flaggedKeys.length,
+    flaggedKeys,
     illness: illnessFromDays(days, journal),
   };
 }

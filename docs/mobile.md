@@ -116,7 +116,7 @@ taken for your team), then run on a device, or Product › Archive for TestFligh
 | | Android app | iOS app | PWA |
 |---|---|---|---|
 | Any Pulse server from one install | Yes | Yes | Yes (it is the site) |
-| Push notifications | No: Web Push doesn't run in a WebView | No | Yes |
+| Push notifications | Yes: background `JobScheduler` polling `/push/mobile` (no Firebase needed) | No | Yes (Web Push) |
 | Connect Google | Opens Google consent in the system browser via a single-use handoff state and deep-links back (`pulse://oauth`) — no second Pulse sign-in required | Same (external browser) | In place |
 | Offline copy of the last pages | Yes (Pulse's service worker runs in the WebView) | No (WKWebView runs service workers only for app-bound domains) | Yes |
 | Long-press shortcuts | Change server | Change server | Check in, Recovery, Sleep |
@@ -137,4 +137,5 @@ taken for your team), then run on a device, or Product › Archive for TestFligh
 - **HTTPS only.** Android blocks cleartext by default, and a session cookie over plain HTTP would be readable on the
   network. For a LAN dev server use a tunnel ([pwa.md](pwa.md#test-it)).
 - **OAuth handoff & cookies.** When `/oauth/start` sees the `PulseApp` user agent, it mints a single-use 256-bit mobile state so `/oauth/callback` completes without requiring a second Pulse session in Chrome and redirects to `pulse://oauth?result=...` back into `MainActivity`. `MainActivity.onPause()` flushes WebView cookies so sessions survive process kills.
-- **Not yet:** native push (FCM/APNs on the server, beside Web Push).
+- **Native Android notifications (zero Firebase).** `MainActivity` exposes an origin-locked `WebViewCompat` message listener (`PulseNativePush`) strictly to the saved Pulse server origin. Turning on **Settings › App › Notifications** prompts Android 13+ `POST_NOTIFICATIONS`, mints a per-device bearer pull token (`POST /push/mobile`), schedules `PulsePushJobService` (`JobScheduler`, 15 min, persisted across reboot), and opens target routes (`/coach?brief=1`, `/coach?debrief=...`, `/recovery`, `/health/monitor`, `/settings`) directly inside the app on tap.
+- **Not yet:** iOS native push (APNs).

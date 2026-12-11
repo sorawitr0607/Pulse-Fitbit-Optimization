@@ -407,24 +407,24 @@ export const SCORE_DOCS: ScoreDoc[] = [
           { term: "Resting heart rate", detail: "Fitbit’s daily resting heart rate from Google, in bpm." },
           { term: "Heart rate variability", detail: "Fitbit’s nightly HRV, in ms." },
           { term: "Respiratory rate", detail: "Breaths per minute asleep, in rpm." },
-          { term: "SpO2", detail: "Blood oxygen overnight, in %." },
+          { term: "SpO2", detail: "Daily average blood oxygen (typically during sleep), in %." },
           { term: "Skin temperature", detail: "Last night against Google’s skin-temperature baseline, in °C." },
         ],
       },
       {
         title: "How it is weighted",
         paragraphs: [
-          "Resting heart rate and HRV use Google’s personal ranges when Google gives them, and skin temperature uses ± 2 of Google’s 30-night standard deviation around its baseline. Otherwise, and always for respiratory rate and SpO2, a normal range is your baseline ± 2 of your usual night-to-night swings, built from earlier nights only. Pulse’s narrowest ranges are about ±5\u00a0bpm, ±12.5\u00a0ms, ±1.25\u00a0rpm, ±1.25\u00a0points of SpO2 and ±0.75\u00a0°C. SpO2 is one-sided: below 95% is always low, and a high value is never flagged.",
-          "The illness signal compares resting heart rate, HRV, skin temperature and respiratory rate with your 30\u00a0nights before. A vital fires at 2 standard deviations in the unwell direction and adds 22\u00a0points per extra deviation, up to 40. With at least 2 vitals firing, 25\u00a0points is mild and 50 is raised. If you logged alcohol, sauna or travel the day before, Pulse takes that as the likely cause instead.",
+          "Resting heart rate and HRV use Google’s personal ranges when Google gives them, and skin temperature uses ± 2 of Google’s 30-night standard deviation around its baseline. Otherwise, and always for respiratory rate and SpO2, a normal range is your baseline ± 2 of your usual night-to-night swings, built from earlier nights only. Pulse’s narrowest ranges are about ±5\u00a0bpm, ±12.5\u00a0ms, ±1.25\u00a0rpm, ±1.25\u00a0points of SpO2 and ±0.75\u00a0°C. SpO2 is one-sided: a daily average below 90% is always flagged low (even before your personal range is calibrated), and a high value is never flagged. Other vitals count as flagged once a concerning shift persists across 2 of the last 3 nights.",
+          "The illness signal compares resting heart rate, HRV, skin temperature and respiratory rate with your accepted prior 30\u00a0nights (lagged by 2\u00a0nights). A vital fires at 2 standard deviations in the unwell direction and adds 22\u00a0points per extra deviation, up to 40. Two elevated multi-signal nights out of the last three (25\u00a0points mild, 50\u00a0raised) or two consecutive nights of resting heart rate ≥4\u00a0bpm above baseline trigger a heads-up. If you logged alcohol, stress, a hard or late workout, or travel the day before, Pulse suppresses the alert as likely explained by that confounder instead.",
         ],
       },
       {
         title: "What the bands mean",
         rows: [
           { term: "Within range", detail: "Inside your normal range." },
-          { term: "Elevated or Low", detail: "Outside it; the chip names the bound you crossed." },
-          { term: "Below 95%", detail: "SpO2 under 95%, whatever your range." },
-          { term: "Illness signal", detail: "Several vitals moved together, a pattern often seen early in illness." },
+          { term: "Elevated or Low", detail: "Outside it; single-night shifts show neutrally while 2-of-3-night concerning shifts flag." },
+          { term: "Below 90%", detail: "Daily average SpO2 under 90%, whatever your personal range (a non-diagnostic wellness check)." },
+          { term: "Illness signal", detail: "Several vitals moved together over multiple nights, a pattern often seen early in illness." },
         ],
       },
       {

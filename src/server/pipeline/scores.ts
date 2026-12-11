@@ -9,7 +9,7 @@ import { forecast as recoveryForecast } from "@/core/scoring/forecast";
 import { evaluateWithTrainingLoad, type ReadinessDay } from "@/core/scoring/readiness";
 import { gatedRecovery, minBaselineNights } from "@/core/scoring/recovery";
 import { creditedSleepMin, hypnogramMetrics, ledger, minNeedNights, personalizedNeedHours, rest } from "@/core/scoring/sleep";
-import { toStrainScale } from "@/core/scoring/strain";
+import { dailyLoadInputs, toStrainScale } from "@/core/scoring/strain";
 import { foldDaytimeBaseline } from "@/core/scoring/stressBase";
 import type { BaselineState } from "@/core/scoring/types";
 import { energyBank } from "@/core/algorithms/energyBank";
@@ -380,13 +380,14 @@ function skinDeviation(d: Day, skinB: BaselineState | null): number | null {
 
 export function scoreTrainingLoad(f: Fold, d: Day, rec: RecoveryRow): TrainingLoadRow {
   const { hrv, rhr, resp } = rec.inputs;
+  const load = dailyLoadInputs(d.s1);
   f.readinessRows.push({
     day: d.day,
     hrv,
     rhr,
     resp,
-    effort: d.s1.effort ?? (d.worn ? 0 : null),
-    trimp: d.s1.trimp ?? (d.worn ? 0 : null),
+    effort: load.effort,
+    trimp: load.trimp,
   });
   const { readiness, trainingLoad } = evaluateWithTrainingLoad(f.readinessRows, d.day);
   return {

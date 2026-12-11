@@ -149,16 +149,48 @@ export function banisterRampedRate(bpm: number, restingHR: number, hrReserve: nu
   return full;
 }
 
+/** Minimum observed HR minutes to score accrued minute-level Banister load (matches minSpanSeconds = 600 s). */
+export const minBanisterMinutes = 10;
+/** Minimum observed daily HR minutes (12 h, matching SRI daily wear) before 0 TRIMP counts as a measured rest day in load history. */
+export const minRestDayMinutes = 720;
+
+export type HrCoverage = "none" | "insufficient" | "partial" | "full";
+
+export function classifyHrCoverage(hrCount: number, observedMinutes: number): HrCoverage {
+  if (hrCount <= 0 || observedMinutes <= 0) return "none";
+  if (observedMinutes < minBanisterMinutes) return "insufficient";
+  if (observedMinutes < minRestDayMinutes) return "partial";
+  return "full";
+}
+
 /**
- * Linear Banister TRIMP on minute-mean HR (avoids Jensen inflation on 1-2s samples) with optional movement/workout gate.
- * Returns both linear TRIMP (for ACWR, Monotony, CTL/ATL/TSB, Strain Target) and log Effort (0-100 display).
+ * Daily load history inputs (ACWR, Monotony, CTL/ATL/TSB, Strain Target): keeps unknown load null on missing,
+ * insufficient, or partially-observed zero-load days; records 0 only when adequate observations indicate rest.
+ */
+export function dailyLoadInputs(s1: {
+  effort: number | null;
+  trimp?: number | null;
+  hrMinutesAm: number;
+  hrMinutesPm: number;
+}): { effort: number | null; trimp: number | null } {
+  const trimp = s1.trimp ?? null;
+  const effort = s1.effort ?? null;
+  if (trimp == null || effort == null) return { effort: null, trimp: null };
+  const observed = s1.hrMinutesAm + s1.hrMinutesPm;
+  if (trimp === 0 && observed < minRestDayMinutes) return { effort: null, trimp: null };
+  return { effort, trimp };
+}
+
+/**
+ * Linear Banister TRIMP on minute-mean HR (avoids Jensen inflation on 1-2s samples) using the 30-40% HRR ramp.
+ * Returns both linear TRIMP (for ACWR, Monotony, CTL/ATL/TSB, Strain Target) and log Effort (0-100 display)
+ * from one shared estimator and coverage threshold.
  */
 export function computeMinuteBanisterLoad(
   minuteMeans: (number | null)[],
   maxHR: number,
   restingHR: number,
   sex = "male",
-  activeMask?: ArrayLike<boolean | number> | null,
 ): { trimp: number; effort: number } | null {
   if (maxHR <= restingHR) return null;
   let observed = 0;
@@ -168,10 +200,9 @@ export function computeMinuteBanisterLoad(
     const bpm = minuteMeans[m];
     if (bpm == null) continue;
     observed++;
-    if (activeMask && !activeMask[m]) continue;
     trimp += banisterRampedRate(bpm, restingHR, hrReserve, sex);
   }
-  if (observed < 10) return null;
+  if (observed < minBanisterMinutes) return null;
   const denom = banisterDailyCeiling(banisterB(sex)) + 1.0;
   return { trimp: Math.round(trimp * 100) / 100, effort: trimpToStrain(trimp, denom) };
 }

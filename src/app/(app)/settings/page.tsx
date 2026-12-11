@@ -50,7 +50,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             vm={vm}
             now={requestTime()}
             pushKey={pushPublicKey()}
-            coach={coach && <CoachSettings setup={coachState} memories={memories} providers={providerOptions()} providerLabel={providerLabel(coachState.provider)} notifications={pushPublicKey() !== null} />}
+            coach={coach && <CoachSettings setup={coachState} memories={memories} providers={providerOptions()} providerLabel={providerLabel(coachState.provider)} notifications />}
             account={{
               email: user?.email ?? null,
               name: user?.name ?? null,

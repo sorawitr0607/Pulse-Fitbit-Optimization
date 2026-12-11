@@ -10,6 +10,7 @@ import type { Db } from "../db";
 import { dailyScores, foldCheckpoints, intradayDirty, intradaySeries, journalEntries, reports, sleepSegments } from "../db/schema";
 import { addDays, daysBetween } from "../time";
 import { hrvCfg, readinessHRVLnCfg, respCfg, restingHRCfg, skinTempCfg, slowHrvLnCfg, update } from "@/core/scoring/baselines";
+import { dailyLoadInputs } from "@/core/scoring/strain";
 import { journalImpact, type JournalDay, type TagImpact } from "@/core/algorithms/journalImpact";
 import { buildReport, periodBounds, reportPeriods } from "@/core/algorithms/reports";
 import { BATCH_DAYS, type Data, groupBy, type Segment, sha, upsertSeries } from "./data";
@@ -166,8 +167,9 @@ export async function stage2(db: Db, data: Data, opts: PipelineOptions, redone: 
       f.respB = update(f.respB, recovery.inputs.resp, respCfg);
       f.skinB = update(f.skinB, d.dm?.nightlyTempC ?? null, skinTempCfg);
     }
-    f.efforts.push(d.s1.effort);
-    f.trimps.push(d.s1.trimp ?? null);
+    const load = dailyLoadInputs(d.s1);
+    f.efforts.push(load.effort);
+    f.trimps.push(load.trimp);
     f.prevAcwr = trainingLoad.acwr;
     // The state after this day, as the next run will read it back from jsonb.
     if (day === checkpointAt) snapshot = JSON.stringify(f);
@@ -182,7 +184,7 @@ export async function stage2(db: Db, data: Data, opts: PipelineOptions, redone: 
     const from = addDays(day, -90);
     const inWindow = entries.filter((e) => e.day >= from && e.day < day);
     const outWindow = f.outcomes.filter((o) => o.day > from && o.day <= day);
-    const key = sha(JSON.stringify([inWindow, outWindow]));
+    const key = sha(JSON.stringify([SCORING_VERSION, inWindow, outWindow]));
     const prior = storedImpact.get(day);
     const impacts = prior?.key === key ? prior.impacts : journalImpact(inWindow, outWindow, day);
     impactsAsOf.set(day, impacts);

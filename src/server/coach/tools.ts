@@ -335,7 +335,17 @@ export function coachTools(ctx: QueryCtx, t: Texts = defaultTexts) {
                 tsb: latestLoad.tsb == null ? null : round(latestLoad.tsb, 1),
               }
             : null,
-          vitals: mon.vitals.map((v) => ({ vital: v.label, unit: v.unit, ...num(v.metric, 1), status: v.status, range: v.range })),
+          vitals: mon.vitals.map((v) => ({
+            vital: v.label,
+            unit: v.unit,
+            ...num(v.metric, 1),
+            status: v.status,
+            alertState: v.alertState,
+            flagged: v.flagged,
+            baselineAvailable: v.baselineAvailable,
+            range: v.range,
+          })),
+          flaggedCount: mon.count.value?.outOfRange ?? 0,
           illness: mon.illness,
           heartRhythm: mon.heartRhythm,
           pulseAge: {

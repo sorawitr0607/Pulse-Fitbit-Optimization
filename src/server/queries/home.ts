@@ -184,13 +184,19 @@ async function journalWeek(ctx: QueryCtx, day: string): Promise<HomeVM["journalW
 export const illnessRaised = (hm: DayRow["healthMonitor"]) =>
   !!hm && hm.reason === null && (hm.illness.level === "raised" || (hm.illness.level === "alreadyUnwell" && hm.illness.score >= 50 && hm.illness.signalCount >= 2));
 
+/** Qualifying flagged vital keys from the shared Health Monitor result (handles pre-v12 rows safely). */
+export function flaggedVitalKeys(hm: Extract<NonNullable<DayRow["healthMonitor"]>, { reason: null }>): VitalKey[] {
+  if (Array.isArray(hm.flaggedKeys)) return hm.flaggedKeys;
+  return hm.vitals.filter((v) => v.flagged).map((v) => v.key);
+}
+
 function monitorAlert(row: DayRow | undefined): HomeVM["monitorAlert"] {
   const hm = row?.healthMonitor;
   if (!hm || hm.reason !== null) return null;
-  const flagged = hm.vitals.filter((v) => v.status === "high" || v.status === "low");
+  const keys = flaggedVitalKeys(hm);
   const illness = illnessRaised(hm);
-  if (!illness && !flagged.length) return null;
-  return { kind: illness ? "illness" : "flagged", count: flagged.length, names: flagged.map((v) => VITAL_LABEL[v.key]) };
+  if (!illness && !keys.length) return null;
+  return { kind: illness ? "illness" : "flagged", count: keys.length, names: keys.map((k) => VITAL_LABEL[k]) };
 }
 
 function monitorSummary(row: DayRow | undefined, isToday: boolean): HomeVM["monitor"] {

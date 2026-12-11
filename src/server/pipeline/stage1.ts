@@ -7,7 +7,7 @@ import { readHr, readSamples } from "../samples";
 import { addDays } from "../time";
 import { hrRecovery } from "@/core/scoring/hrRecovery";
 import { sessionRestingHR } from "@/core/scoring/restingHr";
-import { computeMinuteBanisterLoad, defaultRestingHR, strain } from "@/core/scoring/strain";
+import { classifyHrCoverage, computeMinuteBanisterLoad, defaultRestingHR } from "@/core/scoring/strain";
 import type { BaselineState, HrSample } from "@/core/scoring/types";
 import { timeInZone, zones as hrZones } from "@/core/scoring/zones";
 import { minuteLoad } from "@/core/algorithms/energyBank";
@@ -26,6 +26,7 @@ function stage1Key(data: Data, day: string, opts: PipelineOptions) {
     JSON.stringify([
       SCORING_VERSION,
       opts.timeZone, // the day's bounds come from it
+      opts.profile.sex,
       opts.profile.maxHr,
       data.metrics.get(day)?.rhrBpm ?? null,
       main ? [main.id, main.startTs, main.endTs] : null,
@@ -169,19 +170,12 @@ function stage1Day(
   const still = probe.minutes.map((v, m) => (v == null ? null : means[m]));
   const noon = Math.min(n, 720);
   const withHr = (from: number, to: number) => means.slice(from, to).filter((v) => v != null).length;
+  const hrMinutesAm = withHr(0, noon);
+  const hrMinutesPm = withHr(noon, n);
 
-  // Movement/exercise gate for minute-level Banister TRIMP (applied whenever steps or workouts exist for the day).
-  const useGate = stepRows.length > 0 || dayExercises.length > 0;
-  const activeMask = useGate ? new Uint8Array(n) : null;
-  if (activeMask) {
-    for (let m = 0; m < n; m++) if (steps[m] > 0) activeMask[m] = 1;
-    for (const e of dayExercises) {
-      for (let m = Math.max(0, Math.floor((e.startTs - start) / 60)); m < Math.min(n, Math.ceil((e.endTs - start) / 60)); m++) {
-        activeMask[m] = 1;
-      }
-    }
-  }
-  const banister = computeMinuteBanisterLoad(means, maxHr, restingHr, opts.profile.sex, activeMask);
+  // Minute-level Banister load uses the 30-40% HRR ramp without a day-wide step gate: steps_days stores sparse
+  // steps > 0 events only, so a single step minute or workout must never reclassify or zero other hours of HR.
+  const banister = computeMinuteBanisterLoad(means, maxHr, restingHr, opts.profile.sex);
 
   // Detect 1-sample/min compacted HR so Stage 1 reruns after 30d compaction never wipe cached HRR or short-workout strain.
   const isCompacted = (xs: HrSample[]) => {
@@ -196,13 +190,14 @@ function stage1Day(
   const s1: Stage1Day = {
     key,
     hrCount: dayHr.length,
-    hrMinutesAm: withHr(0, noon),
-    hrMinutesPm: withHr(noon, n),
+    hrMinutesAm,
+    hrMinutesPm,
+    hrCoverage: classifyHrCoverage(dayHr.length, hrMinutesAm + hrMinutesPm),
     lastHrTs: dayHr.at(-1)?.ts ?? null,
     restingHr,
     restingHrSource: dailyRhr != null ? "daily" : sessionRhr != null ? "session" : "default",
     maxHr,
-    effort: banister?.effort ?? strain(dayHr, maxHr, restingHr, "banister", opts.profile.sex),
+    effort: banister?.effort ?? null,
     trimp: banister?.trimp ?? null,
     zoneLower: zoneSet.zones.map((z) => round(z.lower, 1)),
     zoneSeconds: dayTiz.seconds,
@@ -217,7 +212,7 @@ function stage1Day(
     const compacted = isCompacted(xs);
     const actMeans = minuteMeanHr(xs, e.startTs, e.endTs);
     const actBanister = computeMinuteBanisterLoad(actMeans, maxHr, restingHr, opts.profile.sex);
-    const computedEffort = actBanister?.effort ?? strain(xs, maxHr, restingHr, "banister", opts.profile.sex);
+    const computedEffort = actBanister?.effort ?? null;
     const computedHrr = hrRecovery(hr, e.startTs, e.endTs, maxHr);
     return {
       id: e.id,

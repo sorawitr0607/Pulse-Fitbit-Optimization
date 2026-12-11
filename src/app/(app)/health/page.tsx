@@ -128,9 +128,11 @@ function Monitor({ m }: { m: HealthHubVM["monitor"] }) {
     <ul className="grid grid-cols-5 divide-x divide-border">
       {VITAL_ORDER.map(({ key, short }) => {
         const Icon = VITAL_ICON[key]
-        const status = v?.vitals.find((x) => x.key === key)?.status ?? "no_data"
+        const vital = v?.vitals.find((x) => x.key === key)
+        const status = vital?.status ?? "no_data"
+        const flagged = vital?.flagged ?? false
         const ok = status === "in_range"
-        const label = `${short}: ${status === "no_data" ? "no reading" : ok ? "within range" : "out of range"}`
+        const label = `${short}: ${status === "no_data" ? "no reading" : ok ? "within range" : flagged ? "flagged out of range" : "outside range"}`
         return (
           <li key={key} className="flex min-w-0 flex-col items-center gap-2 px-1">
             <span className="sr-only">{label}</span>
@@ -142,15 +144,23 @@ function Monitor({ m }: { m: HealthHubVM["monitor"] }) {
               aria-hidden
               className={cn(
                 "grid size-5 place-items-center rounded-sm",
-                status === "no_data" ? "bg-secondary text-muted-foreground" : ok ? "bg-optimal/15 text-optimal-text" : "bg-warning/15 text-warning-text"
+                status === "no_data"
+                  ? "bg-secondary text-muted-foreground"
+                  : ok
+                    ? "bg-optimal/15 text-optimal-text"
+                    : flagged
+                      ? "bg-warning/15 text-warning-text"
+                      : "bg-secondary text-foreground-secondary",
               )}
             >
               {status === "no_data" ? (
                 <span className="font-numeric text-[10px] font-bold">--</span>
               ) : ok ? (
                 <Check className="size-3.5" strokeWidth={2.5} />
-              ) : (
+              ) : flagged ? (
                 <TriangleAlert className="size-3" strokeWidth={2.5} />
+              ) : (
+                <span className="font-numeric text-[10px] font-bold">•</span>
               )}
             </span>
           </li>
@@ -170,13 +180,18 @@ function Monitor({ m }: { m: HealthHubVM["monitor"] }) {
       )}
     >
       {(v) => {
-        const all = v.inRange === v.total
+        const hasFlag = v.flagged > 0
         return (
           <div className="space-y-4">
             {readings(v)}
             <div className="flex items-center gap-3 rounded-lg bg-inset px-3 py-2.5">
-              <span className={cn("grid size-5 shrink-0 place-items-center rounded-sm", all ? "bg-optimal text-background" : "bg-warning text-primary-foreground")}>
-                {all ? <Check aria-hidden className="size-3.5" strokeWidth={3} /> : <TriangleAlert aria-hidden className="size-3" strokeWidth={2.5} />}
+              <span
+                className={cn(
+                  "grid size-5 shrink-0 place-items-center rounded-sm",
+                  hasFlag ? "bg-warning text-primary-foreground" : v.inRange > 0 ? "bg-optimal text-background" : "bg-secondary text-muted-foreground",
+                )}
+              >
+                {hasFlag ? <TriangleAlert aria-hidden className="size-3" strokeWidth={2.5} /> : <Check aria-hidden className="size-3.5" strokeWidth={3} />}
               </span>
               <span className="text-[15px] leading-[22px] tabular-nums">
                 {v.inRange}/{v.total} within range

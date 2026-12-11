@@ -3,6 +3,7 @@ import type { ReasonCode } from "@/lib/reasons";
 import type { ChargeDriver } from "@/core/scoring/drivers";
 import type { RecoveryForecast } from "@/core/scoring/forecast";
 import type { HrRecoveryResult } from "@/core/scoring/hrRecovery";
+import type { HrCoverage } from "@/core/scoring/strain";
 import type { BaselineState } from "@/core/scoring/types";
 import type { Drain } from "@/core/algorithms/energyBank";
 import type { FitnessCategory } from "@/core/algorithms/fitnessLevel";
@@ -26,8 +27,12 @@ import type { StrainTarget } from "@/core/algorithms/strainTarget";
  * 11: research-backed scoring upgrade: ln(RMSSD)+7d HRV trend, one-sided resp/skinTemp, Banister linear TRIMP + uncoupled
  * EWMA load, NSF sleep/debt + unstaged/split-sleep fixes, 2-night illness + 90% SpO2, within-day stress σ + EPOC,
  * calibrated Pulse Age (+FMI, zero-missing), ACSM 6-band fitness, and detrended FDR Journal impact.
+ * 12: unified minute-Banister Strain/TRIMP coverage (removes day-wide step-gate cliff & raw-sample Effort fallback,
+ * distinguishes missing/insufficient/partial/full HR coverage, adds sex to Stage 1 key), shared Health Monitor alert
+ * state + baseline-independent <90% SpO2 check, monotonic Illness triggers with shared confounder suppression and
+ * accepted-night calibration, and versioned Journal impact memo key.
  */
-export const SCORING_VERSION = 11;
+export const SCORING_VERSION = 12;
 
 export type PipelineOptions = {
   /** Whose data: every read and write is scoped to this user. */
@@ -55,6 +60,8 @@ export type Stage1Day = {
   effort: number | null;
   /** Linear Banister TRIMP for load models (ACWR, Monotony, CTL/ATL/TSB, Strain Target); absent before v11. */
   trimp?: number | null;
+  /** Daily HR observation coverage tier (v12+): distinguishes missing, insufficient, partial, and full-day rest. */
+  hrCoverage?: HrCoverage;
   /** Zones 1–5 on heart-rate reserve: lower bounds (bpm) and seconds. */
   zoneLower: number[];
   zoneSeconds: number[];

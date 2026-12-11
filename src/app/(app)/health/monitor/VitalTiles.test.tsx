@@ -7,7 +7,7 @@ import { VitalTiles } from "./VitalTiles"
 const keys: VitalKey[] = ["resp", "spo2", "restingHr", "hrv", "skinTempDev"]
 const vitals = keys.map((key): Vital => ({
   key, label: key, short: key, unit: "", metric: { value: null, reason: "no_data", provisional: false },
-  range: null, status: "no_data", chip: null, trend: { points: [], baseline: null },
+  range: null, baselineAvailable: false, status: "no_data", alertState: "none", flagged: false, chip: null, trend: { points: [], baseline: null },
 }))
 
 describe("metric destinations", () => {

@@ -2,6 +2,7 @@
 import { factorCopy } from "@/core/algorithms/healthspanFactor";
 import { trendHref } from "@/lib/url";
 import type { TrendViewKey } from "./trendView";
+import { healthMonitorConfig, type VitalAlertState } from "@/core/algorithms/healthMonitor";
 import type { HealthspanContribution } from "@/core/algorithms/healthspan";
 import { minChronic } from "@/core/scoring/readiness";
 import { standardConfig } from "@/core/scoring/trainingLoad";
@@ -87,7 +88,7 @@ export async function getHealthHub(ctx: QueryCtx): Promise<HealthHubVM> {
     day: today,
     healthspan: hs.value ? ok({ pulseAge: hs.value.pulseAge, deltaYears: hs.value.deltaYears, pace: hs.value.pace, paceDelta: prevPace == null ? null : hs.value.pace - prevPace }, hs.provisional) : none(hs.reason ?? "no_data", hs.nightsLeft),
     monitor: monitor.count.value
-      ? ok({ vitals: monitor.vitals.map((v) => ({ key: v.key, short: v.short, status: v.status })), inRange: monitor.count.value.inRange, total: 5 })
+      ? ok({ vitals: monitor.vitals.map((v) => ({ key: v.key, short: v.short, status: v.status, flagged: v.flagged })), inRange: monitor.count.value.inRange, flagged: monitor.count.value.outOfRange, total: 5 })
       : none(monitor.count.reason ?? "no_data"),
     stress:
       st && st.average != null
@@ -321,16 +322,26 @@ export async function getMonitor(day: string, ctx: QueryCtx, preloaded?: Map<str
     const reading = hm && hm.reason === null ? hm.vitals.find((x) => x.key === v.key) : undefined;
     const value = row ? v.pick(row) : null;
     const range = reading?.range ?? null;
+    const baselineAvailable = reading?.baselineAvailable ?? range !== null;
     const status = reading?.status ?? "no_data";
+    const alertState: VitalAlertState =
+      reading?.alertState ??
+      (v.key === "spo2" && finite(value) && value < healthMonitorConfig.spo2FloorPct ? "absolute_floor" : "none");
+    const flagged = reading?.flagged ?? alertState === "absolute_floor";
     let chip: Vital["chip"] = null;
-    if (range && finite(value)) {
+    if (alertState === "absolute_floor" && finite(value)) {
+      chip = { tone: "warning", text: `Below ${healthMonitorConfig.spo2FloorPct}%` };
+    } else if (range && finite(value)) {
       // Ranges always show one decimal, so a whole-number reading never looks equal to its bound.
       const lo = num(range.low, 1, v.signed);
       const hi = num(range.high, 1, v.signed);
-      if (v.key === "spo2" && status === "low" && value < 95) chip = { tone: "warning", text: "Below 95%" };
-      else if (status === "in_range") chip = { tone: "optimal", text: v.key === "spo2" ? `Within ${lo} - 100` : `Within ${lo} - ${hi}` };
-      else if (status === "high") chip = { tone: "warning", text: `Elevated, above ${hi}` };
-      else if (status === "low") chip = { tone: "warning", text: `Low, below ${lo}` };
+      if (status === "in_range") chip = { tone: "optimal", text: v.key === "spo2" ? `Within ${lo} - 100` : `Within ${lo} - ${hi}` };
+      else if (alertState === "persistent") chip = { tone: "warning", text: status === "high" ? `Elevated, above ${hi}` : `Low, below ${lo}` };
+      else if (alertState === "isolated") chip = { tone: "neutral", text: status === "high" ? `1 night above ${hi}` : `1 night below ${lo}` };
+      else if (status === "high") chip = { tone: "neutral", text: `Above ${hi}` };
+      else if (status === "low") chip = { tone: "neutral", text: `Below ${lo}` };
+    } else if (!range && finite(value)) {
+      chip = { tone: "neutral", text: "Calibrating range" };
     }
     const reason = v.key === "skinTempDev" && row?.metrics?.nightlyTempC != null ? "calibrating" : vitalReason(row, isToday, v.key === "hrv");
     const tags = hm && hm.reason === null && hm.stale.includes(v.key === "restingHr" ? "rhr" : v.key === "skinTempDev" ? "skinTemp" : v.key) ? (["stale_baseline"] as const) : [];
@@ -341,7 +352,10 @@ export async function getMonitor(day: string, ctx: QueryCtx, preloaded?: Map<str
       unit: v.unit,
       metric: finite(value) ? ok(value, false, [...tags]) : none(reason),
       range,
+      baselineAvailable,
       status,
+      alertState,
+      flagged,
       chip,
       trend: {
         points: trendPoints(rows, day, v.pick, 30),

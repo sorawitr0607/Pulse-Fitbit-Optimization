@@ -205,6 +205,32 @@ const GOLDEN: Record<number, Record<string, string>> = {
     "intraday_series.stress": "e2ed6a5ed5708eae",
     reports: "b8ad2a5e2200dca2",
   },
+  // 12: unified minute-Banister Strain/TRIMP coverage (no day-wide step-gate cliff or raw-sample Effort fallback,
+  // sex in Stage 1 key, partial-vs-rest daily load coverage), shared Health Monitor flaggedKeys + baseline-independent
+  // <90% SpO2 check, monotonic Illness triggers with shared suppression + accepted-night calibration, versioned journal cache.
+  12: {
+    "daily_scores.scoring_version": "939826e567133b72",
+    "daily_scores.strain": "7d9eb93aec6c6d4b",
+    "daily_scores.activities": "ef3e1da119d615eb",
+    "daily_scores.session_rhr_bpm": "3b003c2e66d36270",
+    "daily_scores.recovery": "6f96d24ef0224751",
+    "daily_scores.sleep": "a318867c25d8465e",
+    "daily_scores.training_load": "7f4aa7b4b77ff2cb",
+    "daily_scores.strain_target": "38c0582ceff3681f",
+    "daily_scores.sleep_planner": "a577069ca840171f",
+    "daily_scores.energy_bank": "37623c0e03e1815d",
+    "daily_scores.stress": "1d292c983f5e572c",
+    "daily_scores.health_monitor": "832969449a183dcb",
+    "daily_scores.healthspan": "294d2862d07e68f1",
+    "daily_scores.fitness": "68c02bd13fec5a83",
+    "daily_scores.journal_impact": "4ea40be7447598e4",
+    "intraday_series.energy_bank": "e6dca46cde863e17",
+    "intraday_series.hr": "5ca83bb68dad9033",
+    "intraday_series.load": "859d8876596ad379",
+    "intraday_series.still_hr": "0bdf9bc6ac3aab9a",
+    "intraday_series.stress": "e2ed6a5ed5708eae",
+    reports: "08f00b7765605716",
+  },
 };
 
 // Numbers are rounded to 10 significant digits first, so a last-ulp difference in Math between Node

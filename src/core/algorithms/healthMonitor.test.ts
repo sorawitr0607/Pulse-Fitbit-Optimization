@@ -89,4 +89,42 @@ describe("healthMonitor", () => {
     expect(r.illness.level).toBe("raised");
     expect(r.illness.baselineTrusted).toBe(true);
   });
+
+  it("flags an 89% SpO2 reading even with no calibrated personal baseline, while keeping 96% no_data", () => {
+    const low = healthMonitor([{ day: iso(0), spo2: 89 }]);
+    const spo2Low = low.vitals.find((v) => v.key === "spo2")!;
+    expect(spo2Low).toMatchObject({ status: "low", range: null, baselineAvailable: false, alertState: "absolute_floor", flagged: true });
+    expect(low.flagged).toBe(1);
+    expect(low.flaggedKeys).toEqual(["spo2"]);
+
+    const normal = healthMonitor([{ day: iso(0), spo2: 96 }]);
+    const spo2Ok = normal.vitals.find((v) => v.key === "spo2")!;
+    expect(spo2Ok).toMatchObject({ status: "no_data", range: null, baselineAvailable: false, alertState: "none", flagged: false });
+    expect(normal.flagged).toBe(0);
+    expect(normal.flaggedKeys).toEqual([]);
+  });
+
+  it("distinguishes isolated single-night shifts and benign deviations from persistent 2-of-3 alerts", () => {
+    // Even on day 1 with a Google range, a single out-of-range night is isolated, not flagged.
+    const day1Google = healthMonitor([{ day: iso(0), rhr: 60 }], {}, { restingHr: { low: 50, high: 58 } });
+    expect(day1Google.vitals.find((v) => v.key === "restingHr")).toMatchObject({ status: "high", alertState: "isolated", flagged: false });
+    expect(day1Google.flagged).toBe(0);
+    expect(day1Google.flaggedKeys).toEqual([]);
+
+    // Benign direction (high HRV / low RHR) never flags.
+    const benign = healthMonitor(history({ rhr: 46, hrv: 95 }));
+    expect(benign.vitals.find((v) => v.key === "restingHr")).toMatchObject({ status: "low", alertState: "none", flagged: false });
+    expect(benign.vitals.find((v) => v.key === "hrv")).toMatchObject({ status: "high", alertState: "none", flagged: false });
+    expect(benign.flagged).toBe(0);
+
+    // 1 night concerning RHR is isolated; 2 nights persistent.
+    const isolated = healthMonitor(history({ rhr: 64 }));
+    expect(isolated.vitals.find((v) => v.key === "restingHr")).toMatchObject({ status: "high", alertState: "isolated", flagged: false });
+    expect(isolated.flaggedKeys).toEqual([]);
+
+    const base = history({}, 40);
+    const persistent = healthMonitor([...base.slice(0, -2), { ...base[38], rhr: 64 }, { ...base[39], rhr: 64 }]);
+    expect(persistent.vitals.find((v) => v.key === "restingHr")).toMatchObject({ status: "high", alertState: "persistent", flagged: true });
+    expect(persistent.flaggedKeys).toEqual(["restingHr"]);
+  });
 });

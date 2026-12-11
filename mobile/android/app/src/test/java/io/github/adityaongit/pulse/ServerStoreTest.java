@@ -46,4 +46,21 @@ public class ServerStoreTest {
         assertFalse(ServerStore.opensInApp(SERVER, "https://evilcloudflareaccess.com/"));
         assertFalse(ServerStore.opensInApp(SERVER, "https://accounts.google.com/o/oauth2/v2/auth"));
     }
+
+    @Test
+    public void originRuleStripsTrailingSlashForWebMessageListener() {
+        assertEquals("https://pulse.example.com", ServerStore.originRule(SERVER));
+        assertEquals("https://pulse.example.com:8443", ServerStore.originRule("https://pulse.example.com:8443/"));
+        assertNull(ServerStore.originRule("http://pulse.example.com/"));
+    }
+
+    @Test
+    public void resolvePushTargetAllowsRelativePathsAndRejectsExternalUrls() {
+        assertEquals("https://pulse.example.com/coach?brief=1", ServerStore.resolvePushTarget(SERVER, "/coach?brief=1"));
+        assertEquals("https://pulse.example.com/health/monitor", ServerStore.resolvePushTarget(SERVER, "/health/monitor"));
+        assertEquals(SERVER, ServerStore.resolvePushTarget(SERVER, "https://evil.example/steal"));
+        assertEquals(SERVER, ServerStore.resolvePushTarget(SERVER, "//evil.example/steal"));
+        assertEquals(SERVER, ServerStore.resolvePushTarget(SERVER, "javascript:alert(1)"));
+        assertEquals(SERVER, ServerStore.resolvePushTarget(SERVER, null));
+    }
 }

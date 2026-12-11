@@ -4,6 +4,9 @@ import {
   banisterBMen,
   banisterBWomen,
   banisterDailyCeiling,
+  classifyHrCoverage,
+  computeMinuteBanisterLoad,
+  dailyLoadInputs,
   edwardsTRIMP,
   effectiveEffort,
   effortFromStrainScale,
@@ -242,5 +245,43 @@ describe("plan scenarios and helpers", () => {
     expect(estimateHRmax(hist, null).source).toBe("observed");
     expect(estimateHRmax([150], 40)).toEqual({ hrmax: 180, source: "tanaka" });
     expect(estimateHRmax([150], null)).toEqual({ hrmax: 0, source: "unknown" });
+  });
+});
+
+describe("v12 minute Banister load and coverage regressions", () => {
+  it("scores 60 minutes at 50% HRR as 50.14 TRIMP consistently", () => {
+    const mins = Array.from({ length: 1440 }, (_, m) => (m < 60 ? 125 : null));
+    const res = computeMinuteBanisterLoad(mins, 190, 60, "male");
+    expect(res).not.toBeNull();
+    expect(res!.trimp).toBe(50.14);
+    expect(res!.effort).toBeGreaterThan(40);
+  });
+
+  it("enforces one coverage policy across missing, insufficient, partial rest, partial active, and full rest", () => {
+    expect(classifyHrCoverage(0, 0)).toBe("none");
+    expect(classifyHrCoverage(20, 9)).toBe("insufficient");
+    expect(classifyHrCoverage(60, 60)).toBe("partial");
+    expect(classifyHrCoverage(720, 720)).toBe("full");
+
+    // Sparse <10 observed minutes yields null for both TRIMP and Effort
+    const sparse = Array.from({ length: 1440 }, (_, m) => (m < 9 ? 125 : null));
+    expect(computeMinuteBanisterLoad(sparse, 190, 60, "male")).toBeNull();
+    expect(dailyLoadInputs({ effort: null, trimp: null, hrMinutesAm: 9, hrMinutesPm: 0 })).toEqual({ effort: null, trimp: null });
+
+    // Partial coverage at resting HR shows 0 accrued on dial but stays null (unknown) in daily load history
+    const partialRest = computeMinuteBanisterLoad(
+      Array.from({ length: 1440 }, (_, m) => (m < 30 ? 65 : null)),
+      190,
+      60,
+      "male",
+    );
+    expect(partialRest).toEqual({ trimp: 0, effort: 0 });
+    expect(dailyLoadInputs({ effort: 0, trimp: 0, hrMinutesAm: 30, hrMinutesPm: 0 })).toEqual({ effort: null, trimp: null });
+
+    // Partial coverage with active effort preserves observed additive TRIMP
+    expect(dailyLoadInputs({ effort: 45.05, trimp: 50.14, hrMinutesAm: 60, hrMinutesPm: 0 })).toEqual({ effort: 45.05, trimp: 50.14 });
+
+    // Full daily coverage (>=12h) at resting HR counts as known 0 rest in load history
+    expect(dailyLoadInputs({ effort: 0, trimp: 0, hrMinutesAm: 400, hrMinutesPm: 400 })).toEqual({ effort: 0, trimp: 0 });
   });
 });

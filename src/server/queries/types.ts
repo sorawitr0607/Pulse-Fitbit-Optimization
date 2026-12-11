@@ -1,5 +1,6 @@
 import type { JournalSection } from "@/lib/behaviors";
 import type { BehaviorChip } from "@/core/algorithms/behaviorChips";
+import type { VitalAlertState } from "@/core/algorithms/healthMonitor";
 // View models returned by server/queries, one per screen (spec §7). Shapes mirror the U12 kit props
 // (src/lib/reasons.ts Metric, ZoneBars' ZoneRow, DriverList's DriverItem…), importing only types from the kit.
 // Conventions: instants are epoch **milliseconds** (as the kit's charts and cards take them), days are
@@ -300,6 +301,7 @@ export type SleepStressNight = {
 // ── Health ───────────────────────────────────────────────────────────────────
 
 export type VitalKey = "resp" | "spo2" | "restingHr" | "hrv" | "skinTempDev";
+export type { VitalAlertState };
 export type Vital = {
   key: VitalKey;
   label: string;
@@ -307,7 +309,10 @@ export type Vital = {
   unit: string;
   metric: Metric<number>;
   range: { low: number; high: number } | null;
+  baselineAvailable: boolean;
   status: "in_range" | "high" | "low" | "no_data";
+  alertState: VitalAlertState;
+  flagged: boolean;
   chip: { tone: ChipTone; text: string } | null;
   /** 30 days ending on the day, for the vital sheet. */
   trend: Trend;
@@ -317,7 +322,7 @@ export type HealthHubVM = {
   day: string;
   /** `paceDelta`: this week's Pace of Aging minus last week's; null without both. */
   healthspan: Metric<{ pulseAge: number; deltaYears: number; pace: number; paceDelta: number | null }>;
-  monitor: Metric<{ vitals: { key: VitalKey; short: string; status: Vital["status"] }[]; inRange: number; total: number }>;
+  monitor: Metric<{ vitals: { key: VitalKey; short: string; status: Vital["status"]; flagged: boolean }[]; inRange: number; flagged: number; total: number }>;
   stress: Metric<{ highMin: number; typicalHighMin: number | null; /** Today’s weekday, short ("Mon"). */ weekday: string; spark: TimePoint[] }>;
   fitness: Metric<{ vo2max: number; category: string; percentile: number; acwr: number | null; acwrTone: ChipTone | null }>;
   /** The newest band reading (epoch ms), today or not. */

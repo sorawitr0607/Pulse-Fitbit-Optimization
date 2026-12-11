@@ -14,7 +14,10 @@ import {
 } from ".";
 import { load } from "./data";
 import { stage1 } from "./stage1";
+import { dailyMetrics, foldCheckpoints, intradayDirty } from "../db/schema";
+import { writeSamples } from "../samples";
 import { seedPull } from "../sources/seed/generate";
+import { localMidnight } from "../time";
 import { copyDb, DAY_S, dayAt, dump, freshDb, NOW, OPTS, seeded, TZ, PROFILE, USER } from "../testing";
 
 const COLS = new Set(["strain", "recovery", "sleep", "training_load", "strain_target", "health_monitor", "journal_impact"]);
@@ -287,5 +290,82 @@ describe("Google's inputs first (docs/research/google-vs-pulse-metrics.md)", () 
     const sd = metric(d, "temp_sd_c") as number;
     expect(by.skinTempDev).toMatchObject({ rangeSource: "google", range: { low: -2 * sd, high: 2 * sd } });
     expect(by.resp.rangeSource).toBe("pulse");
+  });
+});
+
+describe("v12 Strain coverage, Stage 1 sex key, and version-bump replay regressions", () => {
+  it("60 synthetic minutes at 50% HRR yields 50.14 TRIMP with 0 steps AND with 1 step minute (no 98% cliff)", async () => {
+    const empty = await freshDb({ install: false });
+    const day = "2026-07-10";
+    const start = localMidnight(day, TZ);
+    const opts = { ...OPTS, profile: { ...PROFILE, sex: "male" as const, maxHr: 190 } };
+    await empty.insert(dailyMetrics).values({ userId: USER, day, rhrBpm: 60, source: "google" });
+    // 60 minutes at 125 bpm (50% HRR for RHR 60, maxHr 190), 1 sample per minute.
+    await writeSamples(
+      empty,
+      "hr",
+      USER,
+      Array.from({ length: 60 }, (_, m) => ({ ts: start + 8 * 3600 + m * 60, v: 125 })),
+    );
+    await recompute(empty, opts);
+    const before = await json<Stage1Day>(empty, "strain", day);
+    expect(before.trimp).toBe(50.14);
+    expect(before.effort).toBeGreaterThan(40);
+    expect(before.hrCoverage).toBe("partial");
+
+    // Adding step evidence for 1 single minute must NOT collapse TRIMP to 0.84.
+    await writeSamples(empty, "steps", USER, [{ ts: start + 8 * 3600 + 59 * 60, v: 25 }]);
+    await empty.insert(intradayDirty).values({ userId: USER, day });
+    await recompute(empty, opts);
+    const afterSteps = await json<Stage1Day>(empty, "strain", day);
+    expect(afterSteps.trimp).toBe(50.14);
+    expect(afterSteps.effort).toBe(before.effort);
+
+    // Changing profile sex invalidates stage1Key and recomputes Banister TRIMP with female b = 1.67.
+    await recompute(empty, { ...opts, profile: { ...opts.profile, sex: "female" } });
+    expect(lastRun.stage1Days).toEqual([day]);
+    const female = await json<Stage1Day>(empty, "strain", day);
+    expect(female.trimp!).toBeLessThan(before.trimp!);
+    expect(female.key).not.toBe(before.key);
+  });
+
+  it("sparse HR (<10 observed minutes spanning >=600s) stays null for both Effort and TRIMP and never enters load as 0 rest", async () => {
+    const empty = await freshDb({ install: false });
+    const day = "2026-07-11";
+    const start = localMidnight(day, TZ);
+    const opts = { ...OPTS, profile: { ...PROFILE, sex: "male" as const, maxHr: 190 } };
+    await empty.insert(dailyMetrics).values({ userId: USER, day, rhrBpm: 60, source: "google" });
+    // 20 samples spanning 610 s across only 6 distinct minutes (previously fell back to raw strain() = 19.56 Effort and 0 TRIMP).
+    const sparseTs = [0, 5, 10, 120, 125, 130, 240, 245, 250, 360, 365, 370, 480, 485, 490, 600, 602, 605, 608, 610];
+    await writeSamples(
+      empty,
+      "hr",
+      USER,
+      sparseTs.map((dt) => ({ ts: start + 9 * 3600 + dt, v: 125 })),
+    );
+    await recompute(empty, opts);
+    const s1 = await json<Stage1Day>(empty, "strain", day);
+    const tl = await json<{ contiguousDays: number }>(empty, "training_load", day);
+    expect(s1.effort).toBeNull();
+    expect(s1.trimp).toBeNull();
+    expect(s1.hrCoverage).toBe("insufficient");
+    expect(tl.contiguousDays).toBe(0);
+  });
+
+  it("upgrading stored v11 rows with a stale checkpoint and journal cache matches a fresh v12 run byte-for-byte", async () => {
+    const upgraded = await copyDb(db);
+    await setVersion(upgraded, SCORING_VERSION - 1);
+    await upgraded.execute(sql`update fold_checkpoints set scoring_version = ${SCORING_VERSION - 1} where user_id = ${USER}`);
+    await upgraded.execute(
+      sql`update daily_scores set journal_impact = '{"key":"stale-v11","impacts":[{"tag":"fake"}]}'::jsonb where user_id = ${USER} and day = ${dayAt(179)}`,
+    );
+    await recompute(upgraded, OPTS);
+    const ck = await rows<{ v: number }>(upgraded, sql`select scoring_version v from fold_checkpoints where user_id = ${USER}`);
+    expect(ck.map((r) => r.v)).toEqual([SCORING_VERSION]);
+    expect((await json<JournalImpactRow>(upgraded, "journal_impact", dayAt(179))).key).not.toBe("stale-v11");
+    expect(await dump(upgraded, "daily_scores", "1, 2")).toBe(await dump(db, "daily_scores", "1, 2"));
+    expect(await dump(upgraded, "reports", "1, 2")).toBe(await dump(db, "reports", "1, 2"));
+    // Reference foldCheckpoints import to ensure checkpoint table was exercised.
+    expect(foldCheckpoints).toBeDefined();
   });
 });

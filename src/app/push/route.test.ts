@@ -5,6 +5,8 @@ import type { Db } from "@/server/db";
 import { pushSubscriptions } from "@/server/db/schema";
 import { freshDb, USER } from "@/server/testing";
 import { POST } from "./route";
+import { DELETE as DELETE_MOBILE, GET as GET_MOBILE, POST as POST_MOBILE } from "./mobile/route";
+import { POST as POST_TEST } from "./test/route";
 
 const h = vi.hoisted(() => ({ db: undefined as unknown }));
 vi.mock("@/server/db", async (orig) => ({ ...(await orig<object>()), getDb: () => h.db as Db }));
@@ -26,4 +28,32 @@ it("stores a browser push service endpoint and refuses internal or plain-http on
     expect((await subscribe(bad)).status).toBe(400);
   }
   expect((await db.select().from(pushSubscriptions)).length).toBe(3);
+});
+
+it("/push/mobile registers, drains queued test notifications via bearer token, and unregisters cleanly", async () => {
+  // Missing or invalid bearer token is rejected.
+  expect((await GET_MOBILE(new NextRequest("http://pulse:3000/push/mobile"))).status).toBe(401);
+  expect((await GET_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { headers: { authorization: "Bearer invalid_token_123456" } }))).status).toBe(401);
+
+  const regRes = await POST_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { method: "POST", body: JSON.stringify({}) }));
+  expect(regRes.status).toBe(200);
+  const { token } = (await regRes.json()) as { ok: boolean; token: string };
+  expect(token.length).toBeGreaterThanOrEqual(32);
+
+  // Test push queues for the registered mobile device.
+  const testRes = await POST_TEST(new NextRequest("http://pulse:3000/push/test", { method: "POST" }));
+  expect(testRes.status).toBe(200);
+
+  const poll1 = await GET_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { headers: { authorization: `Bearer ${token}` } }));
+  expect(poll1.status).toBe(200);
+  const body1 = (await poll1.json()) as { ok: boolean; items: { tag: string; title: string }[] };
+  expect(body1.items.some((x) => x.tag === "test")).toBe(true);
+
+  // Second poll returns empty list.
+  const poll2 = await GET_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { headers: { authorization: `Bearer ${token}` } }));
+  expect(((await poll2.json()) as { items: unknown[] }).items).toEqual([]);
+
+  // Unregister drops the device so subsequent polls get 401.
+  expect((await DELETE_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { method: "DELETE", headers: { authorization: `Bearer ${token}` } }))).status).toBe(200);
+  expect((await GET_MOBILE(new NextRequest("http://pulse:3000/push/mobile", { headers: { authorization: `Bearer ${token}` } }))).status).toBe(401);
 });

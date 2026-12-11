@@ -2,9 +2,12 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../db";
 import { dailyMetrics, dailyValues, healthRecords } from "../db/schema";
+import { coachTools } from "../coach/tools";
+import { recompute } from "../pipeline";
 import { SEED_DAYS } from "../sources/seed/scenario";
-import { copyDb, ctxFor, dayAt, seeded, USER } from "../testing";
-import { getHealthspan, getMonitor } from "./health";
+import { copyDb, ctxFor, dayAt, freshDb, OPTS, seeded, USER } from "../testing";
+import { getHealthHub, getHealthspan, getMonitor } from "./health";
+import { getHome } from "./home";
 
 let db: Db;
 beforeAll(async () => {
@@ -82,5 +85,91 @@ describe("getHealthspan factors", () => {
       vo2max: "/trend/vo2max",
       leanMass: "/trend/lean_mass",
     });
+  });
+});
+
+describe("cross-surface Health Monitor alert agreement (v12 regressions)", () => {
+  const toolOpts = { toolCallId: "hm", messages: [] } as never;
+
+  it("surfaces 89% SpO2 without a calibrated baseline across Home, Health Hub, Health Monitor, and Coach", async () => {
+    const empty = await freshDb({ install: false });
+    const day = "2026-07-01";
+    await empty.insert(dailyMetrics).values({ userId: USER, day, spo2Pct: 89, source: "google" });
+    await recompute(empty, OPTS);
+
+    const ctx = ctxFor(empty, Date.parse("2026-07-01T12:00:00+05:30") / 1000);
+    const [mon, home, hub, coach] = await Promise.all([
+      getMonitor(day, ctx),
+      getHome(day, ctx),
+      getHealthHub(ctx),
+      coachTools(ctx).get_health.execute!({ day }, toolOpts) as unknown as Promise<{
+        flaggedCount: number;
+        vitals: { vital: string; status: string; alertState: string; flagged: boolean; baselineAvailable: boolean }[];
+      }>,
+    ]);
+
+    const spo2 = mon.vitals.find((v) => v.key === "spo2")!;
+    expect(spo2).toMatchObject({
+      status: "low",
+      range: null,
+      baselineAvailable: false,
+      alertState: "absolute_floor",
+      flagged: true,
+      chip: { tone: "warning", text: "Below 90%" },
+    });
+    expect(mon.count.value).toMatchObject({ outOfRange: 1, status: "out" });
+    expect(home.monitorAlert).toEqual({ kind: "flagged", count: 1, names: ["Blood oxygen"] });
+    expect(hub.monitor.value?.flagged).toBe(1);
+    expect(coach.flaggedCount).toBe(1);
+    expect(coach.vitals.find((v) => v.vital === "Blood oxygen")).toMatchObject({
+      status: "low",
+      alertState: "absolute_floor",
+      flagged: true,
+      baselineAvailable: false,
+    });
+  });
+
+  it("keeps a single isolated out-of-range night unflagged on every surface, and flags once persistent 2-of-3 nights", async () => {
+    const c = await copyDb(db);
+    // Day 60 is calm in the seed; spike RHR on day 60 alone (isolated 1-night shift).
+    const d1 = dayAt(60);
+    const d2 = dayAt(61);
+    await c.update(dailyMetrics).set({ rhrBpm: 72 }).where(and(eq(dailyMetrics.userId, USER), eq(dailyMetrics.day, d1)));
+    await recompute(c, OPTS);
+
+    const ctx1 = ctxFor(c, Date.parse(`${d1}T12:00:00+05:30`) / 1000);
+    const [mon1, home1, hub1, coach1] = await Promise.all([
+      getMonitor(d1, ctx1),
+      getHome(d1, ctx1),
+      getHealthHub(ctx1),
+      coachTools(ctx1).get_health.execute!({ day: d1 }, toolOpts) as unknown as Promise<{ flaggedCount: number }>,
+    ]);
+    const rhr1 = mon1.vitals.find((v) => v.key === "restingHr")!;
+    expect(rhr1).toMatchObject({ status: "high", alertState: "isolated", flagged: false });
+    expect(rhr1.chip?.tone).toBe("neutral");
+    expect(mon1.count.value).toMatchObject({ outOfRange: 0, status: "within" });
+    expect(home1.monitorAlert).toBeNull();
+    expect(hub1.monitor.value?.flagged).toBe(0);
+    expect(coach1.flaggedCount).toBe(0);
+
+    // Add a second consecutive elevated RHR night on day 61 -> persistent flag on every surface.
+    await c.update(dailyMetrics).set({ rhrBpm: 72 }).where(and(eq(dailyMetrics.userId, USER), eq(dailyMetrics.day, d2)));
+    await recompute(c, OPTS);
+
+    const ctx2 = ctxFor(c, Date.parse(`${d2}T12:00:00+05:30`) / 1000);
+    const [mon2, home2, hub2, coach2] = await Promise.all([
+      getMonitor(d2, ctx2),
+      getHome(d2, ctx2),
+      getHealthHub(ctx2),
+      coachTools(ctx2).get_health.execute!({ day: d2 }, toolOpts) as unknown as Promise<{ flaggedCount: number }>,
+    ]);
+    const rhr2 = mon2.vitals.find((v) => v.key === "restingHr")!;
+    expect(rhr2).toMatchObject({ status: "high", alertState: "persistent", flagged: true });
+    expect(rhr2.chip?.tone).toBe("warning");
+    expect(mon2.count.value?.outOfRange).toBeGreaterThanOrEqual(1);
+    expect(mon2.count.value?.status).toBe("out");
+    expect(home2.monitorAlert?.names).toContain("Resting heart rate");
+    expect(hub2.monitor.value?.flagged).toBeGreaterThanOrEqual(1);
+    expect(coach2.flaggedCount).toBeGreaterThanOrEqual(1);
   });
 });

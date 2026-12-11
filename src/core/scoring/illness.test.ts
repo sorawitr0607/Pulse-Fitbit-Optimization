@@ -147,4 +147,38 @@ describe("V5HealthSignalsTest (illness half)", () => {
     expect(twoNights.level).toBe("raised");
     expect(twoNights.firedSignals).toEqual(["RHR up", "HRV down", "respiration up"]);
   });
+
+  it("is monotonic when adding a respiratory rise onto two +4 bpm RHR nights (never weakens mild to quiet)", () => {
+    const history = range(20).map((o) => day(o, { rhr: 55, hrv: 60, resp: 14.5 }));
+    const rhrOnly = illnessFromDays([...history, day(20, { rhr: 59, hrv: 60, resp: 14.5 }), day(21, { rhr: 59, hrv: 60, resp: 14.5 })]);
+    expect(rhrOnly.level).toBe("mild");
+
+    // Adding a respiratory deviation on the second night must stay at least mild (never downgrade to quiet).
+    const rhrPlusResp = illnessFromDays([...history, day(20, { rhr: 59, hrv: 60, resp: 14.5 }), day(21, { rhr: 59, hrv: 60, resp: 17.0 })]);
+    expect(rhrPlusResp.level).toBe("mild");
+    expect(rhrPlusResp.score).toBeGreaterThanOrEqual(rhrOnly.score);
+    expect(rhrPlusResp.firedSignals).toContain("respiration up");
+  });
+
+  it("applies shared confounder suppression to consecutive +4 bpm RHR nights", () => {
+    const history = range(20).map((o) => day(o, { rhr: 55 }));
+    const nights = [...history, day(20, { rhr: 59 }), day(21, { rhr: 59 })];
+    const r = illnessFromDays(nights, { alcohol: true });
+    expect(r.level).toBe("suppressed");
+    expect(r.suppressedBy).toEqual(["alcohol"]);
+    expect(r.score).toBeCloseTo(mildThreshold * confounderDampen, 9);
+  });
+
+  it("counts accepted calibrated nights rather than raw out-of-range rows toward baseline trust", () => {
+    // 11 valid RHR nights + 3 out-of-bounds artefacts (200 bpm) = 14 raw rows, only 11 accepted (< 14).
+    const history = [
+      ...range(11).map((o) => day(o, { rhr: 55 })),
+      day(11, { rhr: 200 }),
+      day(12, { rhr: 200 }),
+      day(13, { rhr: 200 }),
+    ];
+    const r = illnessFromDays([...history, day(14, { rhr: 61 }), day(15, { rhr: 61 })]);
+    expect(r.baselineTrusted).toBe(false);
+    expect(r.level).toBe("quiet");
+  });
 });

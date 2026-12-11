@@ -599,9 +599,54 @@ export const pushSubscriptions = pgTable(
     createdAt: ts("created_at").notNull(),
     lastRecoveryDay: day("last_recovery_day"),
     lastSyncAlertDay: day("last_sync_alert_day"),
+    lastHealthAlertDay: day("last_health_alert_day"),
   },
   (t) => [primaryKey({ columns: [t.userId, t.endpoint] })],
 );
+
+/** One row per native mobile app (Capacitor Android/iOS) subscribed to background notifications via bearer pull token. */
+export const mobilePushDevices = pgTable(
+  "mobile_push_devices",
+  {
+    userId: userId(),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdAt: ts("created_at").notNull(),
+    lastSeenAt: ts("last_seen_at").notNull(),
+    lastRecoveryDay: day("last_recovery_day"),
+    lastSyncAlertDay: day("last_sync_alert_day"),
+    lastHealthAlertDay: day("last_health_alert_day"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.tokenHash] })],
+);
+
+/** Pending notifications queued for a registered mobile device until its background job drains them. */
+export const mobileNotifications = pgTable(
+  "mobile_notifications",
+  {
+    id: serial("id").notNull(),
+    userId: userId(),
+    tokenHash: text("token_hash").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    url: text("url").notNull(),
+    tag: text("tag").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.id] }), index("mobile_notifications_device").on(t.userId, t.tokenHash, t.id)],
+);
+
+/** Per-user WHOOP/Oura-style notification category toggles and anti-fatigue cooldown timestamps. */
+export const notificationPrefs = pgTable("notification_prefs", {
+  userId: userId().primaryKey(),
+  morning: boolean("morning").notNull().default(true),
+  workout: boolean("workout").notNull().default(true),
+  health: boolean("health").notNull().default(true),
+  bedtime: boolean("bedtime").notNull().default(false),
+  lastWorkoutPushId: text("last_workout_push_id"),
+  lastWorkoutPushAt: ts("last_workout_push_at"),
+  lastBedtimeDay: day("last_bedtime_day"),
+  updatedAt: ts("updated_at").notNull(),
+});
 
 /** Tables holding a user's synced Google data and what was computed from it (cleared on a Google account switch). */
 export const SYNCED_TABLES = [

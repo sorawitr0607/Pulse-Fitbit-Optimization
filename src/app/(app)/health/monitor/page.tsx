@@ -21,9 +21,7 @@ const INFO = {
   title: "About Health Monitor",
   body: (
     <p>
-      Health Monitor compares last night’s vitals with your personal normal range: Google’s own range where it gives one, else your baseline plus or minus two standard deviations. Blood
-      oxygen also flags anything below 95%. A change in several vitals at once can be an early sign of illness. Pulse is not a medical device; if you
-      feel unwell, talk to a doctor.
+      Health Monitor compares last night’s vitals with your personal normal range (Google’s own range where available, else your baseline plus or minus two standard deviations) and flags concerning shifts that persist across 2 of 3 nights. Daily average blood oxygen (typically measured during sleep) also flags below 90% even while your personal range is calibrating. Pulse is a personal wellness tool, not a medical device or diagnosis; if you feel unwell, talk to a doctor.
     </p>
   ),
 }

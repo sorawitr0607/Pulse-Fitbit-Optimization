@@ -97,7 +97,7 @@ describe("structured weekly training plan & post-workout debrief", () => {
     expect(plan.days[0].sessions[0]).toMatchObject({ status: "completed", rpe: 8, soreness: "calves 3/10" });
   });
 
-  it("sends one proactive post-workout debrief push per recent workout (>=15 min) and deduplicates repeats", async () => {
+  it("sends one proactive post-workout debrief push per recent workout (>=20 min) and deduplicates repeats", async () => {
     await setCoachMode(db, "everyone");
     await setConsent(db, u1, true);
     await saveSubscription(db, u1, { endpoint: "https://push.example/u1", keys: { p256dh: "k", auth: "a" } });
@@ -120,7 +120,7 @@ describe("structured weekly training plan & post-workout debrief", () => {
     await notifyWorkoutDebrief(db, u1, now + 60); // second tick must not duplicate
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({
-      title: "How did Lumpini Run feel?",
+      title: "Lumpini Run processed · 40 min",
       url: "/coach?debrief=ex-push-1",
       tag: "workout-debrief",
     });

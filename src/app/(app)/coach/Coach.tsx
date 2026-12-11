@@ -47,6 +47,9 @@ const RUNNING: Record<string, string> = {
   search_chats: "Searching past chats…",
   save_memory: "Saving to memory…",
   delete_memory: "Updating memory…",
+  get_training_plan: "Checking your training plan…",
+  set_training_plan: "Updating your training plan…",
+  log_workout_debrief: "Recording workout debrief…",
 }
 
 const REASON: Record<string, string> = {

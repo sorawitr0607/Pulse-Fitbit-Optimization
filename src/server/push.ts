@@ -1,11 +1,11 @@
 // Web Push: browsers the user turned notifications on in, and the two daily alerts the worker sends. Off (no-ops)
 // unless the VAPID keys are set. Payload for the service worker: JSON { title, body, url, tag }.
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 import webpush from "web-push";
 import { BAND_WORD, recoveryBand } from "@/lib/bands";
 import { getConfig } from "./config";
 import { type Db } from "./db";
-import { coachSettings, dailyScores, pushSubscriptions } from "./db/schema";
+import { coachSettings, dailyScores, exercises, pushSubscriptions } from "./db/schema";
 import { coachAccess } from "./coach/store";
 import { userTimeZone } from "./profile";
 import { localDay, localMinutes } from "./time";
@@ -130,5 +130,44 @@ export async function notifyBrief(db: Db, userId: number, now = Math.floor(Date.
     await sendPush(db, userId, { title: "Your brief is ready", body: `Recovery ${value}%: ${BAND_WORD[recoveryBand(value)]}. Tap for today’s brief.`, url: "/coach?brief=1", tag: "brief" });
   } catch (err) {
     console.error(`[push] user ${userId} brief alert: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * After a sync: proactive post-workout debrief nudge when a workout (>=15 min) finished within the last 3 hours and
+ * hasn't been nudged yet. Tapping opens Coach (/coach?debrief=<id>) to capture RPE and soreness; zero LLM spend until opened.
+ */
+export async function notifyWorkoutDebrief(db: Db, userId: number, now = Math.floor(Date.now() / 1000)) {
+  if (!getConfig().vapid) return;
+  try {
+    const [c] = await db
+      .select({ consent: coachSettings.consentAt, lastId: coachSettings.lastWorkoutPushId })
+      .from(coachSettings)
+      .where(eq(coachSettings.userId, userId));
+    if (!c?.consent || !(await coachAccess(db, userId))) return;
+    const recentCutoff = now - 3 * 3600;
+    const [ex] = await db
+      .select({ id: exercises.id, name: exercises.name, type: exercises.type, startTs: exercises.startTs, endTs: exercises.endTs })
+      .from(exercises)
+      .where(and(eq(exercises.userId, userId), gte(exercises.endTs, recentCutoff), sql`${exercises.endTs} - ${exercises.startTs} >= 900`))
+      .orderBy(desc(exercises.endTs))
+      .limit(1);
+    if (!ex || c.lastId === ex.id) return;
+    const [claimed] = await db
+      .update(coachSettings)
+      .set({ lastWorkoutPushId: ex.id })
+      .where(and(eq(coachSettings.userId, userId), or(isNull(coachSettings.lastWorkoutPushId), ne(coachSettings.lastWorkoutPushId, ex.id))))
+      .returning({ userId: coachSettings.userId });
+    if (!claimed) return;
+    const mins = Math.round((ex.endTs - ex.startTs) / 60);
+    const label = ex.name?.trim() || ex.type.toLowerCase().replaceAll("_", " ").replace(/^\w/, (ch) => ch.toUpperCase());
+    await sendPush(db, userId, {
+      title: `How did ${label} feel?`,
+      body: `${mins} min · Tap to log RPE & soreness with Coach.`,
+      url: `/coach?debrief=${encodeURIComponent(ex.id)}`,
+      tag: "workout-debrief",
+    });
+  } catch (err) {
+    console.error(`[push] user ${userId} workout debrief alert: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

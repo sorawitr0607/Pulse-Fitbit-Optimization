@@ -24,6 +24,10 @@ Pulse treats Coach as a lightweight personal health & training agent built on to
      - `illness-return` — 2-of-3 vital anomaly checks, fever/red flags, 5-stage return-to-play
      - `thai-nutrition` — practical everyday Thai meals, fueling around workouts, safe targets
      - `weekly-review` — motivational-interviewing weekly debrief + 1–2 SMART goals
+6. **Structured Weekly Training Plan & Proactive Post-Workout Debrief (`src/server/coach/plan.ts`, `src/server/push.ts`):**
+   - `coach_plan_sessions` stores scheduled workouts (`run`, `strength`, `cross`, `recovery`, `rest`, target duration/zone, status) alongside post-workout subjective **RPE (1–10)** and **soreness**.
+   - `get_training_plan` deterministically matches planned sessions against synced Fitbit `exercises` (adherence %, completed vs unplanned workouts); `set_training_plan` writes or autoregulates upcoming sessions; `log_workout_debrief` saves RPE & soreness.
+   - `notifyWorkoutDebrief` sends a Web Push notification once a workout (>=15 min, ended within 3 h) finishes syncing; tapping opens `/coach?debrief=<exerciseId>` and runs the debrief on demand (zero LLM spend unless tapped).
 
 ## Adding or Tuning a Skill
 

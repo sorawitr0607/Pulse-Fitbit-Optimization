@@ -1,6 +1,8 @@
+import { and, eq } from "drizzle-orm"
 import { randomUUID } from "node:crypto"
 import { connection } from "next/server"
 import { notFound } from "next/navigation"
+import { exercises } from "@/server/db/schema"
 import { providerOptions } from "@/server/coach/options"
 import { coachAccess, coachSetup, groupChats, listChats, loadChat } from "@/server/coach/store"
 import { userCtx } from "@/server/queries/common"
@@ -14,12 +16,12 @@ export const metadata = { title: "Coach" }
 
 const FRAME = "xl:-ml-[144px] xl:has-data-[chats=closed]:pl-[76px] xl:has-data-[chats=open]:pl-[284px]"
 
-export default async function CoachPage({ searchParams }: { searchParams: Promise<{ c?: string; q?: string; brief?: string }> }) {
+export default async function CoachPage({ searchParams }: { searchParams: Promise<{ c?: string; q?: string; brief?: string; debrief?: string }> }) {
   await connection()
   const ctx = await userCtx()
   const { db, userId, now, timeZone } = ctx
   if (!(await coachAccess(db, userId))) notFound()
-  const [setup, { chats, next }, { c, q, brief }] = await Promise.all([coachSetup(db, userId), listChats(db, userId), searchParams])
+  const [setup, { chats, next }, { c, q, brief, debrief }] = await Promise.all([coachSetup(db, userId), listChats(db, userId), searchParams])
 
   if (!setup.consent || !setup.provider)
     return (
@@ -45,16 +47,29 @@ export default async function CoachPage({ searchParams }: { searchParams: Promis
 
   const saved = c && /^[\w-]{8,64}$/.test(c) ? await loadChat(db, userId, c) : null
   const id = saved ? c! : randomUUID()
+  let debriefPrompt: string | null = null
+  if (debrief && !saved) {
+    const [ex] = await db
+      .select({ id: exercises.id, day: exercises.day, name: exercises.name, type: exercises.type, startTs: exercises.startTs, endTs: exercises.endTs })
+      .from(exercises)
+      .where(and(eq(exercises.userId, userId), eq(exercises.id, debrief)))
+    if (ex) {
+      const label = ex.name?.trim() || ex.type.toLowerCase().replaceAll("_", " ").replace(/^\w/, (ch) => ch.toUpperCase())
+      const mins = Math.round((ex.endTs - ex.startTs) / 60)
+      debriefPrompt = `Debrief my ${label} workout (${ex.day}, ${mins} min, id: ${ex.id}): inspect it and ask me for my RPE (1-10) and muscle soreness so we can log it.`
+    }
+  }
   const suggestions = await coachSuggestions(ctx)
   const groups = groupChats(chats, now, timeZone)
   const chatCount = groups.reduce((n, g) => n + g.chats.length, 0)
+  const autoPrompt = brief === "1" && !saved ? "Today's brief" : debriefPrompt
   return (
     <CoachViewport>
       <DetailShell
         contained
         title="Coach"
         action={<CoachBarActions chatCount={chatCount} chatOpen={(saved?.length ?? 0) > 0} />}
-        primary={<Coach key={id} id={id} initial={saved ?? []} groups={groups} next={next} prefill={brief === "1" && !saved ? "Today's brief" : (q ?? "").slice(0, 500)} auto={brief === "1" && !saved} suggestions={suggestions} />}
+        primary={<Coach key={id} id={id} initial={saved ?? []} groups={groups} next={next} prefill={autoPrompt ?? (q ?? "").slice(0, 500)} auto={autoPrompt !== null} suggestions={suggestions} />}
       />
     </CoachViewport>
   )

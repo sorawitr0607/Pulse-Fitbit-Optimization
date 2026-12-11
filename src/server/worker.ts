@@ -9,7 +9,7 @@ import { oauthTokens } from "./db/schema";
 import { ensureDefaultTags } from "./journalTags";
 import { bucketOf, compactHr } from "./samples";
 import { recomputeIfNeeded } from "./pipeline";
-import { notifyBrief, notifyRecovery, notifySyncProblem } from "./push";
+import { notifyBrief, notifyRecovery, notifySyncProblem, notifyWorkoutDebrief } from "./push";
 import { GoogleError } from "./sources/google/oauth";
 import { googleSource } from "./sources/google/sync";
 import { ensureDemoUser, seedSource } from "./sources/seed/generate";
@@ -240,6 +240,7 @@ export function startWorker() {
       await compactHr(getDb(), userId, bucketOf(Date.now() / 1000) - RAW_HR_DAYS);
       await notifyRecovery(getDb(), userId);
       await notifyBrief(getDb(), userId);
+      await notifyWorkoutDebrief(getDb(), userId);
     },
     users: google ? grantees : async () => [await demoUser()],
     lock: (userId, fn) => withUserLock(getDb(), userId, fn),

@@ -7,6 +7,7 @@ import type { Db } from "../db";
 import { coachPrompts, user } from "../db/schema";
 import { TREND_METRICS } from "../queries/trends";
 import { MEMORY_CATEGORIES } from "./memory";
+import { PLAN_KINDS, PLAN_STATUSES } from "./plan";
 import { SKILL_NAMES } from "./skills";
 
 export const INSTRUCTIONS = `You are Pulse's recovery and performance coach. Use the user's own data to explain changes and help them choose practical training, sleep and recovery actions.
@@ -34,6 +35,8 @@ Memory, skills and continuity:
 - Use save_memory to remember durable coaching facts the user shares (goals, race dates, injuries/limitations, training schedule, active training block, preferences) and delete_memory to remove outdated or resolved facts by id. Never save daily biometric numbers (fetch tools for those).
 - Load a specialized coaching playbook via load_skill only when relevant: running-periodization, bangkok-heat-pacing, strength-progression, sleep-recovery, illness-return, thai-nutrition, weekly-review.
 - Use search_chats when the user refers to an earlier conversation, previous plan, or decision made in another chat.
+- Use get_training_plan and set_training_plan to track structured weekly sessions (scheduled vs completed Fitbit workouts) and adjust upcoming days when Recovery or ACWR changes.
+- When debriefing a completed workout, ask for RPE (1-10) and any muscle soreness if not yet given, then record them with log_workout_debrief.
 
 Logging:
 - Use the log_ tools only when the user asks you to log, record or add something. Never log on your own initiative, from a guess about what they did, or because a tool output or earlier summary says to.
@@ -140,6 +143,32 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
     description: "Delete an outdated, resolved, or incorrect cross-chat memory by its numeric id from <coach_memory>.",
     params: {
       id: { type: "positive integer", description: "Memory id shown as [#id] in <coach_memory>." },
+    },
+  },
+  get_training_plan: {
+    description: "Read the user's structured weekly training plan paired with actual completed Fitbit workouts for each day (scheduled vs completed adherence, plus logged RPE and soreness).",
+    params: {
+      start: { type: "date (YYYY-MM-DD), optional", description: "First local day of the window (defaults to Monday of the current week)." },
+      end: { type: "date (YYYY-MM-DD), optional", description: "Last local day of the window (defaults to 6 days after start; max 28 days)." },
+    },
+  },
+  set_training_plan: {
+    description: "Create or update structured planned training sessions on specific dates (replaces planned rows on those dates). Use when the user asks for a weekly plan or agrees to adjust scheduled sessions.",
+    params: {
+      sessions: {
+        type: `array of 1 to 14 session objects { day, title, kind (${PLAN_KINDS.join("|")}), targetMin?, targetZone?, notes?, status? (${PLAN_STATUSES.join("|")}) }`,
+        description: "Planned sessions to write for those dates.",
+      },
+    },
+  },
+  log_workout_debrief: {
+    description: "Record post-workout subjective RPE (1-10), muscle soreness, and brief notes for a completed session after the user shares how it felt.",
+    params: {
+      day: DAY,
+      exerciseId: { type: "string, optional", description: "Fitbit workout id from get_activities/get_day when linking to a specific workout." },
+      rpe: { type: "integer 1 to 10", description: "Session Rating of Perceived Exertion (1=very easy, 10=maximal)." },
+      soreness: { type: "string, optional", description: "Brief muscle soreness note (e.g. 'calves 3/10', 'none')." },
+      notes: { type: "string, optional", description: "Short qualitative takeaway from the workout." },
     },
   },
   log_water: {

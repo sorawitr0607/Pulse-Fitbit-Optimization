@@ -22,6 +22,7 @@ import { TREND_METRICS, type TrendMetricKey } from "../queries/trends";
 import { addDays, daysBetween, wall, wholeYears } from "../time";
 import { logTools } from "./logTools";
 import { deleteMemory, MEMORY_CATEGORIES, saveMemory } from "./memory";
+import { getTrainingPlan, logWorkoutDebrief, PLAN_KINDS, PLAN_STATUSES, upsertTrainingPlan } from "./plan";
 import { loadSkill, SKILL_NAMES } from "./skills";
 import { searchChats } from "./store";
 import { defaultTexts, type Texts } from "./texts";
@@ -439,6 +440,46 @@ export function coachTools(ctx: QueryCtx, t: Texts = defaultTexts) {
         id: z.number().int().positive().describe(t("tool.delete_memory.id")),
       }),
       execute: async ({ id }) => ({ deleted: await deleteMemory(ctx.db, ctx.userId, id), id }),
+    }),
+    get_training_plan: tool({
+      description: t("tool.get_training_plan"),
+      inputSchema: z.object({
+        start: Day(t("tool.get_training_plan.start")),
+        end: Day(t("tool.get_training_plan.end")),
+      }),
+      execute: async ({ start, end }) => getTrainingPlan(ctx, start, end),
+    }),
+    set_training_plan: tool({
+      description: t("tool.set_training_plan"),
+      inputSchema: z.object({
+        sessions: z
+          .array(
+            z.object({
+              day: z.iso.date(),
+              title: z.string().trim().min(2).max(100),
+              kind: z.enum(PLAN_KINDS),
+              targetMin: z.number().int().min(5).max(360).nullable().optional(),
+              targetZone: z.string().trim().max(40).nullable().optional(),
+              notes: z.string().trim().max(240).nullable().optional(),
+              status: z.enum(PLAN_STATUSES).optional(),
+            }),
+          )
+          .min(1)
+          .max(14)
+          .describe(t("tool.set_training_plan.sessions")),
+      }),
+      execute: async ({ sessions }) => upsertTrainingPlan(ctx.db, ctx.userId, sessions),
+    }),
+    log_workout_debrief: tool({
+      description: t("tool.log_workout_debrief"),
+      inputSchema: z.object({
+        day: Day(t("tool.log_workout_debrief.day")),
+        exerciseId: z.string().min(1).max(120).optional().describe(t("tool.log_workout_debrief.exerciseId")),
+        rpe: z.number().int().min(1).max(10).describe(t("tool.log_workout_debrief.rpe")),
+        soreness: z.string().trim().max(120).optional().describe(t("tool.log_workout_debrief.soreness")),
+        notes: z.string().trim().max(240).optional().describe(t("tool.log_workout_debrief.notes")),
+      }),
+      execute: async (input) => logWorkoutDebrief(ctx, input),
     }),
     ...logTools(ctx, t),
   };

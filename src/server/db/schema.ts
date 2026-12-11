@@ -518,6 +518,8 @@ export const coachSettings = pgTable("coach_settings", {
   briefMinute: integer("brief_minute"),
   /** The last local day that notification went out. */
   lastBriefDay: text("last_brief_day"),
+  /** The last synced exercise id that triggered a post-workout debrief push. */
+  lastWorkoutPushId: text("last_workout_push_id"),
   updatedAt: ts("updated_at").notNull(),
 });
 
@@ -533,6 +535,27 @@ export const coachMemories = pgTable(
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [index("coach_memories_user_updated").on(t.userId, t.updatedAt)],
+);
+
+/** Structured weekly training plan sessions and post-workout RPE/soreness debriefs per user. */
+export const coachPlanSessions = pgTable(
+  "coach_plan_sessions",
+  {
+    id: serial("id").primaryKey(),
+    userId: userId(),
+    day: day("day").notNull(),
+    title: text("title").notNull(),
+    kind: text("kind", { enum: ["run", "strength", "cross", "recovery", "rest"] }).notNull(),
+    targetMin: integer("target_min"),
+    targetZone: text("target_zone"),
+    notes: text("notes"),
+    status: text("status", { enum: ["planned", "completed", "adjusted", "skipped"] }).notNull().default("planned"),
+    rpe: smallint("rpe"),
+    soreness: text("soreness"),
+    exerciseId: text("exercise_id"),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [index("coach_plan_sessions_user_day").on(t.userId, t.day)],
 );
 
 /**

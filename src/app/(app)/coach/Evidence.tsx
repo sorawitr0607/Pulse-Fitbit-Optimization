@@ -115,6 +115,51 @@ export function Evidence({ name, output }: { name: string; output: unknown }) {
     const d = output as CoachOutputs["delete_memory"]
     return d.deleted ? <BasedOn href="/settings?s=coach">Removed memory #{d.id}</BasedOn> : null
   }
+  if (name === "get_training_plan") {
+    const d = output as CoachOutputs["get_training_plan"]
+    const activeDays = d.days.filter((day) => day.sessions.length > 0 || day.workouts.length > 0)
+    return (
+      <Card title={`Training plan · ${d.start} to ${d.end}${d.summary.adherencePct != null ? ` · ${d.summary.adherencePct}% adherence` : ""}`}>
+        {activeDays.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">No planned or completed sessions in this range.</p>
+        ) : (
+          <ul className="divide-y divide-border text-[13px] leading-5">
+            {activeDays.map((day) => (
+              <li key={day.day} className="flex flex-col gap-0.5 py-1.5">
+                <span className="font-numeric text-[12px] font-semibold text-foreground-secondary">{day.day}</span>
+                {day.sessions.map((s) => (
+                  <span key={s.id} className="text-foreground">
+                    [{s.status}] {s.title}
+                    {s.targetMin ? ` · ${s.targetMin} min` : ""}
+                    {s.targetZone ? ` · ${s.targetZone}` : ""}
+                    {s.rpe != null ? ` · RPE ${s.rpe}/10` : ""}
+                    {s.soreness ? ` · ${s.soreness}` : ""}
+                  </span>
+                ))}
+                {day.workouts.map((w) => (
+                  <span key={w.id} className="text-[12px] text-muted-foreground">
+                    Done: {w.name} ({w.minutes} min{w.strain != null ? `, Strain ${w.strain}` : ""})
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    )
+  }
+  if (name === "set_training_plan") {
+    const d = output as CoachOutputs["set_training_plan"]
+    return <p className="text-[12px] leading-4 text-muted-foreground">Updated training plan · {d.saved} session{d.saved === 1 ? "" : "s"} saved</p>
+  }
+  if (name === "log_workout_debrief") {
+    const d = output as CoachOutputs["log_workout_debrief"]
+    return (
+      <p className="text-[12px] leading-4 text-muted-foreground">
+        Logged debrief ({d.day}) · {d.title} · RPE {d.rpe}/10{d.soreness ? ` · ${d.soreness}` : ""}
+      </p>
+    )
+  }
   if (name === "get_report") {
     const d = output as CoachOutputs["get_report"]
     if (!("scores" in d) || !d.scores) return <p className="text-[13px] text-muted-foreground">No report available yet.</p>

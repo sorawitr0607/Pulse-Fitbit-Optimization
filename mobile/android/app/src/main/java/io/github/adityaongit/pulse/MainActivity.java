@@ -70,8 +70,12 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         if (serverUrl != null && ServerStore.pushToken(this) != null) {
-            PulseNotifier.ensureChannel(this);
-            PulseNotifier.ensureScheduled(this);
+            try {
+                PulseNotifier.ensureChannel(this);
+                PulseNotifier.ensureScheduled(this);
+            } catch (Exception ex) {
+                android.util.Log.w("PulseNotifier", "Schedule failed: " + ex.getMessage());
+            }
             PulseNotifier.pollNowAsync(this);
         }
     }
@@ -169,10 +173,15 @@ public class MainActivity extends BridgeActivity {
                                 return;
                             }
                             ServerStore.savePushToken(this, token);
-                            PulseNotifier.ensureChannel(this);
-                            PulseNotifier.schedule(this);
-                            PulseNotifier.pollNowAsync(this);
+                            // Reply once the token is saved: a scheduling hiccup must not leave the page waiting.
                             sendReply(replyProxy, jsonObj("id", id, "ok", true));
+                            try {
+                                PulseNotifier.ensureChannel(this);
+                                PulseNotifier.schedule(this);
+                            } catch (Exception ex) {
+                                android.util.Log.w("PulseNotifier", "Schedule failed: " + ex.getMessage());
+                            }
+                            PulseNotifier.pollNowAsync(this);
                         }
                         case "unregister" -> {
                             ServerStore.clearPushToken(this);
@@ -182,8 +191,12 @@ public class MainActivity extends BridgeActivity {
                         case "poll" -> PulseNotifier.pollNowAsync(this, () -> sendReply(replyProxy, jsonObj("id", id, "ok", true)));
                         default -> sendReply(replyProxy, jsonObj("id", id, "ok", false));
                     }
-                } catch (Exception ignored) {
-                    // Ignore malformed payloads
+                } catch (Exception ex) {
+                    // Always answer, so the page never waits out its timeout on a native error.
+                    try {
+                        String id = new JSONObject(raw).optString("id", "");
+                        if (!id.isEmpty()) sendReply(replyProxy, jsonObj("id", id, "ok", false));
+                    } catch (Exception ignored) {}
                 }
             }
         );

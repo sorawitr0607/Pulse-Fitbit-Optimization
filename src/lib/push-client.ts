@@ -114,7 +114,10 @@ export async function enablePush(publicKey: string | null): Promise<"ok" | "deni
       const data = (await res.json()) as { ok?: boolean; token?: string }
       if (!data.ok || !data.token) return "error"
       const reg = await callNative("register", { token: data.token }, 10_000)
-      return reg?.ok ? "ok" : "error"
+      if (reg?.ok) return "ok"
+      // Older APKs save the token but can drop the reply (e.g. a JobScheduler error): trust the saved state instead.
+      const after = await callNative("status", {}, 5_000)
+      return after?.enabled && after.token === data.token ? "ok" : "error"
     } catch {
       return "error"
     }

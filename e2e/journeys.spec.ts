@@ -114,7 +114,7 @@ test("6. illness week: Home alert → Health Monitor flags", async ({ page }) =>
   await expect(page).toHaveURL(url(withDay("/health/monitor", d)));
   await expect(page.getByRole("alert").filter({ hasText: "Possible illness signal" })).toBeVisible();
   const readings = page.getByRole("region", { name: "Last night’s readings" });
-  const vital = readings.getByRole("link", { name: /(Below|Above) / }).first();
+  const vital = readings.getByRole("link", { name: /(Below|Above|Elevated, above|Low, below) / }).first();
   await expect(vital).toBeVisible();
   await vital.click();
   await expect(page).toHaveURL(new RegExp(`/metric/(hrv|rhr|resp|spo2|skin)\\?d=${d}$`));

@@ -4,7 +4,7 @@ import type { Db } from "../db";
 import { dailyMetrics, dailyValues, healthRecords } from "../db/schema";
 import { coachTools } from "../coach/tools";
 import { recompute } from "../pipeline";
-import { SEED_DAYS } from "../sources/seed/scenario";
+import { SCENARIO, SEED_DAYS } from "../sources/seed/scenario";
 import { copyDb, ctxFor, dayAt, freshDb, OPTS, seeded, USER } from "../testing";
 import { getHealthHub, getHealthspan, getMonitor } from "./health";
 import { getHome } from "./home";
@@ -171,5 +171,17 @@ describe("cross-surface Health Monitor alert agreement (v12 regressions)", () =>
     expect(home2.monitorAlert?.names).toContain("Resting heart rate");
     expect(hub2.monitor.value?.flagged).toBeGreaterThanOrEqual(1);
     expect(coach2.flaggedCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("raises illness alert and persistent flagged vital chips on the seeded peak illness day", async () => {
+    const illDay = dayAt(SCENARIO.illness.start + 2);
+    const [home, mon] = await Promise.all([getHome(illDay, ctxFor(db)), getMonitor(illDay, ctxFor(db))]);
+    expect(home.monitorAlert?.kind).toBe("illness");
+    expect(mon.illness).not.toBeNull();
+    const flaggedChips = mon.vitals
+      .filter((v) => v.flagged && v.chip?.tone === "warning")
+      .map((v) => v.chip?.text ?? "");
+    expect(flaggedChips.length).toBeGreaterThanOrEqual(1);
+    expect(flaggedChips.some((t) => /(Below|Above|Elevated, above|Low, below) /.test(t))).toBe(true);
   });
 });
